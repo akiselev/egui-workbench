@@ -208,12 +208,12 @@ impl Application for EmpireApp {
                     TaskSpec::new("Recompute opportunity model")
                         .scope(TaskScope::Workspace("trading".into())),
                     move |task| {
-                        for step in 0..=20 {
+                        for step in 0_u16..=20 {
                             if task.is_cancelled() {
                                 return Ok(());
                             }
                             task.detail(format!("Evaluating batch {step}/20"));
-                            task.progress(step as f32 / 20.0);
+                            task.progress(f32::from(step) / 20.0);
                             thread::sleep(Duration::from_millis(80));
                         }
                         events.publish(OpportunitiesRecomputed);
@@ -457,15 +457,14 @@ impl Inspector<EmpireApp> for SelectionInspector {
             grid.row("ID", &selection.id);
             grid.row("Label", selection.label.as_deref().unwrap_or("—"));
         });
-        if selection.kind == "order" {
-            if let Ok(id) = selection.id.parse::<u64>() {
-                if let Some(order) = app.orders.iter().find(|order| order.id == id) {
-                    ui.separator();
-                    ui.label(format!("{} at {}", order.item, order.station));
-                    if ui.button("Open detail").clicked() {
-                        cx.open(PaneRef::new("order.detail", id.to_string()));
-                    }
-                }
+        if selection.kind == "order"
+            && let Ok(id) = selection.id.parse::<u64>()
+            && let Some(order) = app.orders.iter().find(|order| order.id == id)
+        {
+            ui.separator();
+            ui.label(format!("{} at {}", order.item, order.station));
+            if ui.button("Open detail").clicked() {
+                cx.open(PaneRef::new("order.detail", id.to_string()));
             }
         }
     }
