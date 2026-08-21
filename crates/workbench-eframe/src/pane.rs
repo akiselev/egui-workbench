@@ -63,6 +63,11 @@ impl<'a> DocumentView<'a> {
     pub fn can_redo(self, id: &DocumentId) -> bool {
         self.manager.can_redo(id)
     }
+    /// Read a typed document value.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the document is not ready or has a different type.
     pub fn read<T: Send + Sync + 'static, R>(
         self,
         id: &DocumentId,

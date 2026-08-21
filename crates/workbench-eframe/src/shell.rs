@@ -19,6 +19,8 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+const TOAST_TTL_MS: u64 = 5_000;
+
 impl<A: Application> WorkbenchHost<A> {
     pub(crate) fn render_shell(&mut self, ui: &mut Ui) {
         let theme = self.blueprint.themes.active().clone();
@@ -103,28 +105,26 @@ impl<A: Application> WorkbenchHost<A> {
                     }
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if self.blueprint.features.contains(&Feature::Settings) {
-                            if ui.button(icons::GEAR).on_hover_text("Settings").clicked() {
-                                self.queue_unit(builtins::SETTINGS, ActionSource::Button);
-                            }
+                        if self.blueprint.features.contains(&Feature::Settings)
+                            && ui.button(icons::GEAR).on_hover_text("Settings").clicked()
+                        {
+                            self.queue_unit(builtins::SETTINGS, ActionSource::Button);
                         }
-                        if self.blueprint.features.contains(&Feature::Layouts) {
-                            if ui
+                        if self.blueprint.features.contains(&Feature::Layouts)
+                            && ui
                                 .button(icons::LAYOUT)
                                 .on_hover_text("Manage layouts")
                                 .clicked()
-                            {
-                                self.queue_unit(builtins::LAYOUTS, ActionSource::Button);
-                            }
+                        {
+                            self.queue_unit(builtins::LAYOUTS, ActionSource::Button);
                         }
-                        if self.blueprint.features.contains(&Feature::ThemePicker) {
-                            if ui
+                        if self.blueprint.features.contains(&Feature::ThemePicker)
+                            && ui
                                 .button(icons::CIRCLE_HALF)
                                 .on_hover_text("Select theme")
                                 .clicked()
-                            {
-                                self.queue_unit(builtins::THEME_PICKER, ActionSource::Button);
-                            }
+                        {
+                            self.queue_unit(builtins::THEME_PICKER, ActionSource::Button);
                         }
                         if self.blueprint.features.contains(&Feature::Tasks) {
                             let running = self.runtime.tasks.running_count();
@@ -159,7 +159,7 @@ impl<A: Application> WorkbenchHost<A> {
 
     fn render_menu_bar(&mut self, ui: &mut Ui, theme: &Theme) {
         let mut menus = self.blueprint.menus.clone();
-        menus.sort_by(|a, b| b.priority.cmp(&a.priority));
+        menus.sort_by_key(|item| std::cmp::Reverse(item.priority));
         egui::Panel::top("workbench.menu_bar")
             .frame(
                 egui::Frame::default()
@@ -221,7 +221,7 @@ impl<A: Application> WorkbenchHost<A> {
 
     fn render_toolbar(&mut self, ui: &mut Ui, theme: &Theme) {
         let mut toolbars = self.blueprint.toolbars.clone();
-        toolbars.sort_by(|a, b| b.priority.cmp(&a.priority));
+        toolbars.sort_by_key(|item| std::cmp::Reverse(item.priority));
         egui::Panel::top("workbench.toolbar")
             .frame(
                 egui::Frame::default()
@@ -259,7 +259,7 @@ impl<A: Application> WorkbenchHost<A> {
                                         .filter(|value| !value.is_empty())
                                         .map_or_else(
                                             || descriptor.metadata.title.clone(),
-                                            |icon| icon.to_owned(),
+                                            std::borrow::ToOwned::to_owned,
                                         );
                                     if ui
                                         .add_enabled(enabled, egui::Button::new(label).frame(false))
@@ -499,7 +499,7 @@ impl<A: Application> WorkbenchHost<A> {
                             .selectable_label(self.runtime.active_bottom_tab == *id, title)
                             .clicked()
                         {
-                            self.runtime.active_bottom_tab = id.clone();
+                            self.runtime.active_bottom_tab.clone_from(id);
                         }
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -596,10 +596,9 @@ impl<A: Application> WorkbenchHost<A> {
                     });
                     if task.cancelable
                         && matches!(task.state, TaskState::Pending | TaskState::Running)
+                        && ui.small_button("Cancel").clicked()
                     {
-                        if ui.small_button("Cancel").clicked() {
-                            self.runtime.task_runtime.cancel(&task.id);
-                        }
+                        let _ = self.runtime.task_runtime.cancel(&task.id);
                     }
                 });
                 ui.separator();
@@ -1069,7 +1068,7 @@ impl<A: Application> WorkbenchHost<A> {
                             if !last_category.is_empty() {
                                 ui.add_space(12.0);
                             }
-                            last_category = descriptor.category.clone();
+                            last_category.clone_from(&descriptor.category);
                             ui.heading(if last_category.is_empty() {
                                 "General"
                             } else {
@@ -1105,12 +1104,11 @@ impl<A: Application> WorkbenchHost<A> {
                                         }
                                     } else if let Some(value) = number.as_f64() {
                                         let mut edited = value;
-                                        if ui.add(egui::DragValue::new(&mut edited)).changed() {
-                                            if let Some(new_number) =
+                                        if ui.add(egui::DragValue::new(&mut edited)).changed()
+                                            && let Some(new_number) =
                                                 serde_json::Number::from_f64(edited)
-                                            {
-                                                number = new_number;
-                                            }
+                                        {
+                                            number = new_number;
                                         }
                                     } else {
                                         ui.monospace(number.to_string());
@@ -1236,10 +1234,11 @@ impl<A: Application> WorkbenchHost<A> {
         if !self.blueprint.features.contains(&Feature::Notifications) {
             return;
         }
-        const TOAST_TTL_MS: u64 = 5_000;
         let now_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map_or(0, |duration| duration.as_millis() as u64);
+            .map_or(0, |duration| {
+                u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+            });
         let mut active: Vec<_> = self.runtime.notifications.active().cloned().collect();
         active.reverse();
         let items: Vec<_> = active
@@ -1330,8 +1329,7 @@ impl<A: Application> WorkbenchHost<A> {
                     if ui
                         .add_enabled(can_save, egui::Button::new("Save"))
                         .clicked()
-                    {
-                        if self
+                        && self
                             .runtime
                             .documents
                             .request_close(
@@ -1341,8 +1339,7 @@ impl<A: Application> WorkbenchHost<A> {
                                 &self.runtime.events,
                             )
                             .is_err()
-                        { /* record error remains visible through the document manager */
-                        }
+                    { /* record error remains visible through the document manager */
                     }
                     if ui
                         .add_enabled(
@@ -1515,11 +1512,10 @@ impl<A: 'static> TabViewer for WorkbenchTabViewer<'_, A> {
                     .documents
                     .request_close(&document, None, self.task_runtime, self.events)
                 {
-                    Ok(egui_workbench_runtime::CloseDisposition::NeedsDecision(_)) => {
-                        *self.pending_document_close = Some((document, tab.clone()));
-                        return OnCloseResponse::Ignore;
-                    }
-                    Ok(egui_workbench_runtime::CloseDisposition::Saving(_)) => {
+                    Ok(
+                        egui_workbench_runtime::CloseDisposition::NeedsDecision(_)
+                        | egui_workbench_runtime::CloseDisposition::Saving(_),
+                    ) => {
                         *self.pending_document_close = Some((document, tab.clone()));
                         return OnCloseResponse::Ignore;
                     }

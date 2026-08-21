@@ -214,6 +214,11 @@ impl<A: Application> Workbench<A> {
         self
     }
 
+    /// Run the native workbench application.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when eframe cannot create or run the native application.
     pub fn run(self) -> Result<(), WorkbenchError> {
         let WorkbenchConfig {
             app_id,
@@ -572,22 +577,23 @@ impl<A: Application> WorkbenchHost<A> {
                     self.runtime.theme_picker_state.request_focus = true;
                 }
                 WorkbenchEffect::ToggleBottomPanel => {
-                    self.runtime.bottom_panel_visible = !self.runtime.bottom_panel_visible
+                    self.runtime.bottom_panel_visible = !self.runtime.bottom_panel_visible;
                 }
                 WorkbenchEffect::TogglePrimarySidebar => {
-                    self.runtime.primary_sidebar_visible = !self.runtime.primary_sidebar_visible
+                    self.runtime.primary_sidebar_visible = !self.runtime.primary_sidebar_visible;
                 }
                 WorkbenchEffect::ToggleSecondarySidebar => {
-                    self.runtime.secondary_sidebar_visible = !self.runtime.secondary_sidebar_visible
+                    self.runtime.secondary_sidebar_visible =
+                        !self.runtime.secondary_sidebar_visible;
                 }
                 WorkbenchEffect::ToggleSettings => {
-                    self.runtime.settings_open = !self.runtime.settings_open
+                    self.runtime.settings_open = !self.runtime.settings_open;
                 }
                 WorkbenchEffect::ToggleKeybindings => {
-                    self.runtime.keybindings_open = !self.runtime.keybindings_open
+                    self.runtime.keybindings_open = !self.runtime.keybindings_open;
                 }
                 WorkbenchEffect::ToggleLayouts => {
-                    self.runtime.layouts_open = !self.runtime.layouts_open
+                    self.runtime.layouts_open = !self.runtime.layouts_open;
                 }
                 WorkbenchEffect::SelectActivity(id) => {
                     if self
@@ -607,7 +613,7 @@ impl<A: Application> WorkbenchHost<A> {
                 WorkbenchEffect::SaveLayout(id) => self.save_layout(id),
                 WorkbenchEffect::LoadLayout(id) => self.load_layout(&id),
                 WorkbenchEffect::Navigate(request) => {
-                    self.runtime.navigation_requests.push(request)
+                    self.runtime.navigation_requests.push(request);
                 }
                 // Kernel-internal effects are normally consumed before this adapter sees them.
                 WorkbenchEffect::SetSelection(object) => self.runtime.selection.set(object),
@@ -669,7 +675,7 @@ impl<A: Application> WorkbenchHost<A> {
         for request in requests {
             match request {
                 NavigationRequest::Open(reference) | NavigationRequest::Focus(reference) => {
-                    self.open_pane(reference, true)
+                    self.open_pane(reference, true);
                 }
                 NavigationRequest::Close(reference) => {
                     if let Some(reference) = self.normalize_pane_ref(reference) {
@@ -939,11 +945,11 @@ impl<A: Application> WorkbenchHost<A> {
     }
 
     fn render_shutdown_guard(&mut self, ctx: &egui::Context) {
-        let ShutdownBlocker::DirtyDocuments(documents) =
-            match self.runtime.shutdown().blocker.clone() {
-                Some(blocker) => blocker,
-                None => return,
-            };
+        let Some(ShutdownBlocker::DirtyDocuments(documents)) =
+            self.runtime.shutdown().blocker.clone()
+        else {
+            return;
+        };
         egui::Window::new("Unsaved documents")
             .collapsible(false)
             .resizable(false)

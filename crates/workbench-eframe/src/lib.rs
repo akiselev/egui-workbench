@@ -1,7 +1,7 @@
 //! An opinionated, batteries-included desktop workbench built on eframe + egui.
 //!
 //! The default [`Preset::VsCode`] shell includes a command center, activity bar,
-//! primary sidebar, egui_dock editor area, inspector, bottom panel and status bar.
+//! primary sidebar, `egui_dock` editor area, inspector, bottom panel and status bar.
 
 mod agent;
 mod application;

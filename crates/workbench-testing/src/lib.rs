@@ -105,6 +105,11 @@ impl<A: 'static> HarnessBuilder<A> {
         &mut self.settings
     }
 
+    /// Build a headless runtime harness.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the Tokio runtime or workbench kernel cannot be initialized.
     pub fn build(self, app: A) -> HeadlessHarness<A> {
         let task_runtime = TaskRuntime::new(Arc::new(NoopRepaintSignal), 2)
             .expect("headless Tokio runtime creation failed");

@@ -99,7 +99,8 @@ impl Application for EmpireApp {
             })
         });
 
-        wb.managed_service(MarketWatcher)
+        let _registration = wb
+            .managed_service(MarketWatcher)
             .depends_on::<MarketConfig>()
             .eager()
             .start(|_, cx| async move {

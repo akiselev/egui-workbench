@@ -14,6 +14,8 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{collections::HashSet, marker::PhantomData, sync::Arc};
 
+type StatusRenderer<A> = Box<dyn FnMut(&A, &mut Ui, &mut crate::UiContext<'_, A>)>;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preset {
     VsCode,
@@ -109,7 +111,7 @@ pub(crate) struct StatusDefinition<A> {
     pub id: String,
     pub side: StatusSide,
     pub priority: i32,
-    pub render: Box<dyn FnMut(&A, &mut Ui, &mut crate::UiContext<'_, A>)>,
+    pub render: StatusRenderer<A>,
 }
 
 pub(crate) struct Blueprint<A> {
@@ -477,40 +479,33 @@ pub struct CommandRegistration<'a, A, Args, Output> {
 
 pub type ActionRegistration<'a, A, T> = CommandRegistration<'a, A, T, ()>;
 
-impl<'a, A: 'static, Args: DeserializeOwned + 'static, Output: Serialize + 'static>
-    CommandRegistration<'a, A, Args, Output>
+impl<A: 'static, Args: DeserializeOwned + 'static, Output: Serialize + 'static>
+    CommandRegistration<'_, A, Args, Output>
 {
-    #[must_use]
     pub fn title(mut self, value: impl Into<String>) -> Self {
         self.metadata.title = value.into();
         self
     }
-    #[must_use]
     pub fn description(mut self, value: impl Into<String>) -> Self {
         self.metadata.description = value.into();
         self
     }
-    #[must_use]
     pub fn category(mut self, value: impl Into<String>) -> Self {
         self.metadata.category = value.into();
         self
     }
-    #[must_use]
     pub fn icon(mut self, value: impl Into<String>) -> Self {
         self.metadata.icon = Some(value.into());
         self
     }
-    #[must_use]
     pub fn when(mut self, value: ContextExpr) -> Self {
         self.metadata.when = value;
         self
     }
-    #[must_use]
     pub fn visible_when(mut self, value: ContextExpr) -> Self {
         self.metadata.visible_when = value;
         self
     }
-    #[must_use]
     pub fn dangerous(mut self) -> Self {
         self.metadata.dangerous = true;
         self
@@ -539,8 +534,7 @@ impl<'a, A: 'static, Args: DeserializeOwned + 'static, Output: Serialize + 'stat
     }
 }
 
-impl<'a, A: 'static, Output: Serialize + 'static> CommandRegistration<'a, A, (), Output> {
-    #[must_use]
+impl<A: 'static, Output: Serialize + 'static> CommandRegistration<'_, A, (), Output> {
     pub fn shortcut(mut self, value: KeySequence) -> Self {
         self.shortcuts.push(value);
         self
