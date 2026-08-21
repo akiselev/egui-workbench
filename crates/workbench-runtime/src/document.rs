@@ -9,27 +9,52 @@ use std::{
     marker::PhantomData,
     path::{Path, PathBuf},
     pin::Pin,
-    sync::{Arc, atomic::{AtomicU64, Ordering}},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 use thiserror::Error;
 use uuid::Uuid;
 
-pub type ResourceFuture<T> = Pin<Box<dyn Future<Output = Result<T, ResourceError>> + Send + 'static>>;
+pub type ResourceFuture<T> =
+    Pin<Box<dyn Future<Output = Result<T, ResourceError>> + Send + 'static>>;
 pub type ErasedDocument = Arc<dyn Any + Send + Sync>;
 
-fn now_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) }
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct DocumentUri(pub String);
 
 impl DocumentUri {
-    #[must_use] pub fn new(value: impl Into<String>) -> Self { Self(value.into()) }
-    #[must_use] pub fn as_str(&self) -> &str { &self.0 }
-    #[must_use] pub fn scheme(&self) -> &str { self.0.split_once("://").map_or("file", |(scheme, _)| scheme) }
-    #[must_use] pub fn file(path: impl AsRef<Path>) -> Self { Self(format!("file://{}", path.as_ref().to_string_lossy())) }
-    #[must_use] pub fn file_path(&self) -> Option<PathBuf> { self.0.strip_prefix("file://").map(PathBuf::from) }
+    #[must_use]
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+    #[must_use]
+    pub fn scheme(&self) -> &str {
+        self.0
+            .split_once("://")
+            .map_or("file", |(scheme, _)| scheme)
+    }
+    #[must_use]
+    pub fn file(path: impl AsRef<Path>) -> Self {
+        Self(format!("file://{}", path.as_ref().to_string_lossy()))
+    }
+    #[must_use]
+    pub fn file_path(&self) -> Option<PathBuf> {
+        self.0.strip_prefix("file://").map(PathBuf::from)
+    }
 }
 
 impl std::fmt::Display for DocumentUri {
@@ -42,11 +67,25 @@ impl std::fmt::Display for DocumentUri {
 #[serde(transparent)]
 pub struct DocumentKind(pub String);
 impl DocumentKind {
-    #[must_use] pub fn new(value: impl Into<String>) -> Self { Self(value.into()) }
-    #[must_use] pub fn as_str(&self) -> &str { &self.0 }
+    #[must_use]
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
-impl From<&str> for DocumentKind { fn from(value: &str) -> Self { Self(value.to_owned()) } }
-impl From<String> for DocumentKind { fn from(value: String) -> Self { Self(value) } }
+impl From<&str> for DocumentKind {
+    fn from(value: &str) -> Self {
+        Self(value.to_owned())
+    }
+}
+impl From<String> for DocumentKind {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResourceRevision(pub String);
@@ -62,7 +101,10 @@ pub enum ResourceError {
     #[error("resource not found: {0}")]
     NotFound(DocumentUri),
     #[error("resource conflict at {uri}; current revision is {current:?}")]
-    Conflict { uri: DocumentUri, current: Option<ResourceRevision> },
+    Conflict {
+        uri: DocumentUri,
+        current: Option<ResourceRevision>,
+    },
     #[error("resource I/O failed for {uri}: {message}")]
     Io { uri: DocumentUri, message: String },
     #[error("unsupported URI: {0}")]
@@ -72,7 +114,12 @@ pub enum ResourceError {
 pub trait ResourceProvider: Send + Sync + 'static {
     fn scheme(&self) -> &'static str;
     fn read(&self, uri: DocumentUri) -> ResourceFuture<ResourceSnapshot>;
-    fn write(&self, uri: DocumentUri, bytes: Vec<u8>, expected: Option<ResourceRevision>) -> ResourceFuture<ResourceRevision>;
+    fn write(
+        &self,
+        uri: DocumentUri,
+        bytes: Vec<u8>,
+        expected: Option<ResourceRevision>,
+    ) -> ResourceFuture<ResourceRevision>;
 }
 
 #[derive(Clone, Default)]
@@ -89,25 +136,41 @@ impl MemoryResourceProvider {
 }
 
 impl ResourceProvider for MemoryResourceProvider {
-    fn scheme(&self) -> &'static str { "memory" }
+    fn scheme(&self) -> &'static str {
+        "memory"
+    }
 
     fn read(&self, uri: DocumentUri) -> ResourceFuture<ResourceSnapshot> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             let guard = inner.read();
-            let Some((bytes, revision)) = guard.get(&uri) else { return Err(ResourceError::NotFound(uri)); };
-            Ok(ResourceSnapshot { bytes: bytes.clone(), revision: Some(ResourceRevision(revision.to_string())) })
+            let Some((bytes, revision)) = guard.get(&uri) else {
+                return Err(ResourceError::NotFound(uri));
+            };
+            Ok(ResourceSnapshot {
+                bytes: bytes.clone(),
+                revision: Some(ResourceRevision(revision.to_string())),
+            })
         })
     }
 
-    fn write(&self, uri: DocumentUri, bytes: Vec<u8>, expected: Option<ResourceRevision>) -> ResourceFuture<ResourceRevision> {
+    fn write(
+        &self,
+        uri: DocumentUri,
+        bytes: Vec<u8>,
+        expected: Option<ResourceRevision>,
+    ) -> ResourceFuture<ResourceRevision> {
         let inner = Arc::clone(&self.inner);
         let revision = Arc::clone(&self.revision);
         Box::pin(async move {
             let mut guard = inner.write();
             if let Some(expected) = expected {
-                let current = guard.get(&uri).map(|(_, rev)| ResourceRevision(rev.to_string()));
-                if current.as_ref() != Some(&expected) { return Err(ResourceError::Conflict { uri, current }); }
+                let current = guard
+                    .get(&uri)
+                    .map(|(_, rev)| ResourceRevision(rev.to_string()));
+                if current.as_ref() != Some(&expected) {
+                    return Err(ResourceError::Conflict { uri, current });
+                }
             }
             let next = revision.fetch_add(1, Ordering::Relaxed) + 1;
             guard.insert(uri, (bytes, next));
@@ -120,38 +183,98 @@ impl ResourceProvider for MemoryResourceProvider {
 pub struct FileResourceProvider;
 
 impl ResourceProvider for FileResourceProvider {
-    fn scheme(&self) -> &'static str { "file" }
+    fn scheme(&self) -> &'static str {
+        "file"
+    }
 
     fn read(&self, uri: DocumentUri) -> ResourceFuture<ResourceSnapshot> {
         Box::pin(async move {
-            let path = uri.file_path().ok_or_else(|| ResourceError::Unsupported(uri.clone()))?;
-            let bytes = tokio::fs::read(&path).await.map_err(|error| ResourceError::Io { uri: uri.clone(), message: error.to_string() })?;
-            let revision = file_revision(&path).await.map_err(|message| ResourceError::Io { uri: uri.clone(), message })?;
-            Ok(ResourceSnapshot { bytes, revision: Some(revision) })
+            let path = uri
+                .file_path()
+                .ok_or_else(|| ResourceError::Unsupported(uri.clone()))?;
+            let bytes = tokio::fs::read(&path)
+                .await
+                .map_err(|error| ResourceError::Io {
+                    uri: uri.clone(),
+                    message: error.to_string(),
+                })?;
+            let revision = file_revision(&path)
+                .await
+                .map_err(|message| ResourceError::Io {
+                    uri: uri.clone(),
+                    message,
+                })?;
+            Ok(ResourceSnapshot {
+                bytes,
+                revision: Some(revision),
+            })
         })
     }
 
-    fn write(&self, uri: DocumentUri, bytes: Vec<u8>, expected: Option<ResourceRevision>) -> ResourceFuture<ResourceRevision> {
+    fn write(
+        &self,
+        uri: DocumentUri,
+        bytes: Vec<u8>,
+        expected: Option<ResourceRevision>,
+    ) -> ResourceFuture<ResourceRevision> {
         Box::pin(async move {
-            let path = uri.file_path().ok_or_else(|| ResourceError::Unsupported(uri.clone()))?;
+            let path = uri
+                .file_path()
+                .ok_or_else(|| ResourceError::Unsupported(uri.clone()))?;
             if let Some(expected) = expected {
                 let current = if tokio::fs::try_exists(&path).await.unwrap_or(false) {
-                    Some(file_revision(&path).await.map_err(|message| ResourceError::Io { uri: uri.clone(), message })?)
-                } else { None };
-                if current.as_ref() != Some(&expected) { return Err(ResourceError::Conflict { uri, current }); }
+                    Some(
+                        file_revision(&path)
+                            .await
+                            .map_err(|message| ResourceError::Io {
+                                uri: uri.clone(),
+                                message,
+                            })?,
+                    )
+                } else {
+                    None
+                };
+                if current.as_ref() != Some(&expected) {
+                    return Err(ResourceError::Conflict { uri, current });
+                }
             }
-            if let Some(parent) = path.parent() { tokio::fs::create_dir_all(parent).await.map_err(|error| ResourceError::Io { uri: uri.clone(), message: error.to_string() })?; }
+            if let Some(parent) = path.parent() {
+                tokio::fs::create_dir_all(parent)
+                    .await
+                    .map_err(|error| ResourceError::Io {
+                        uri: uri.clone(),
+                        message: error.to_string(),
+                    })?;
+            }
             let tmp = path.with_extension(format!("{}.workbench-tmp", Uuid::new_v4()));
-            tokio::fs::write(&tmp, bytes).await.map_err(|error| ResourceError::Io { uri: uri.clone(), message: error.to_string() })?;
-            tokio::fs::rename(&tmp, &path).await.map_err(|error| ResourceError::Io { uri: uri.clone(), message: error.to_string() })?;
-            file_revision(&path).await.map_err(|message| ResourceError::Io { uri, message })
+            tokio::fs::write(&tmp, bytes)
+                .await
+                .map_err(|error| ResourceError::Io {
+                    uri: uri.clone(),
+                    message: error.to_string(),
+                })?;
+            tokio::fs::rename(&tmp, &path)
+                .await
+                .map_err(|error| ResourceError::Io {
+                    uri: uri.clone(),
+                    message: error.to_string(),
+                })?;
+            file_revision(&path)
+                .await
+                .map_err(|message| ResourceError::Io { uri, message })
         })
     }
 }
 
 async fn file_revision(path: &Path) -> Result<ResourceRevision, String> {
-    let metadata = tokio::fs::metadata(path).await.map_err(|error| error.to_string())?;
-    let modified = metadata.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+    let metadata = tokio::fs::metadata(path)
+        .await
+        .map_err(|error| error.to_string())?;
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
     Ok(ResourceRevision(format!("{}:{modified}", metadata.len())))
 }
 
@@ -182,20 +305,41 @@ pub trait DocumentCodec: Send + Sync + 'static {
     fn rust_type_name(&self) -> &'static str;
 }
 
-pub struct JsonDocumentCodec<T> { kind: DocumentKind, marker: PhantomData<T> }
-impl<T> JsonDocumentCodec<T> { #[must_use] pub fn new(kind: impl Into<DocumentKind>) -> Self { Self { kind: kind.into(), marker: PhantomData } } }
+pub struct JsonDocumentCodec<T> {
+    kind: DocumentKind,
+    marker: PhantomData<T>,
+}
+impl<T> JsonDocumentCodec<T> {
+    #[must_use]
+    pub fn new(kind: impl Into<DocumentKind>) -> Self {
+        Self {
+            kind: kind.into(),
+            marker: PhantomData,
+        }
+    }
+}
 impl<T> DocumentCodec for JsonDocumentCodec<T>
-where T: Serialize + DeserializeOwned + Send + Sync + 'static {
-    fn kind(&self) -> DocumentKind { self.kind.clone() }
+where
+    T: Serialize + DeserializeOwned + Send + Sync + 'static,
+{
+    fn kind(&self) -> DocumentKind {
+        self.kind.clone()
+    }
     fn decode(&self, bytes: &[u8]) -> Result<ErasedDocument, DocumentError> {
-        let value: T = serde_json::from_slice(bytes).map_err(|error| DocumentError::Codec(error.to_string()))?;
+        let value: T = serde_json::from_slice(bytes)
+            .map_err(|error| DocumentError::Codec(error.to_string()))?;
         Ok(Arc::new(RwLock::new(value)))
     }
     fn encode(&self, document: &ErasedDocument) -> Result<Vec<u8>, DocumentError> {
-        let value = Arc::clone(document).downcast::<RwLock<T>>().map_err(|_| DocumentError::TypeMismatch(std::any::type_name::<T>()))?;
-        serde_json::to_vec_pretty(&*value.read()).map_err(|error| DocumentError::Codec(error.to_string()))
+        let value = Arc::clone(document)
+            .downcast::<RwLock<T>>()
+            .map_err(|_| DocumentError::TypeMismatch(std::any::type_name::<T>()))?;
+        serde_json::to_vec_pretty(&*value.read())
+            .map_err(|error| DocumentError::Codec(error.to_string()))
     }
-    fn rust_type_name(&self) -> &'static str { std::any::type_name::<T>() }
+    fn rust_type_name(&self) -> &'static str {
+        std::any::type_name::<T>()
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,7 +359,11 @@ pub enum AutosavePolicy {
     AfterIdle { millis: u64 },
     Interval { millis: u64 },
 }
-impl Default for AutosavePolicy { fn default() -> Self { Self::Disabled } }
+impl Default for AutosavePolicy {
+    fn default() -> Self {
+        Self::Disabled
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DocumentRecord {
@@ -234,7 +382,10 @@ pub struct DocumentRecord {
 }
 
 impl DocumentRecord {
-    #[must_use] pub fn dirty(&self) -> bool { self.revision != self.saved_revision }
+    #[must_use]
+    pub fn dirty(&self) -> bool {
+        self.revision != self.saved_revision
+    }
 }
 
 struct DocumentEntry {
@@ -245,17 +396,33 @@ struct DocumentEntry {
 }
 
 #[derive(Clone, Debug)]
-pub struct DocumentOpened { pub document: DocumentId }
+pub struct DocumentOpened {
+    pub document: DocumentId,
+}
 #[derive(Clone, Debug)]
-pub struct DocumentSaved { pub document: DocumentId, pub revision: u64 }
+pub struct DocumentSaved {
+    pub document: DocumentId,
+    pub revision: u64,
+}
 #[derive(Clone, Debug)]
-pub struct DocumentFailed { pub document: DocumentId, pub message: String }
+pub struct DocumentFailed {
+    pub document: DocumentId,
+    pub message: String,
+}
 #[derive(Clone, Debug)]
-pub struct DocumentConflict { pub document: DocumentId, pub current: Option<ResourceRevision> }
+pub struct DocumentConflict {
+    pub document: DocumentId,
+    pub current: Option<ResourceRevision>,
+}
 #[derive(Clone, Debug)]
-pub struct DocumentClosed { pub document: DocumentId }
+pub struct DocumentClosed {
+    pub document: DocumentId,
+}
 #[derive(Clone, Debug)]
-pub struct DocumentChanged { pub document: DocumentId, pub revision: u64 }
+pub struct DocumentChanged {
+    pub document: DocumentId,
+    pub revision: u64,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RecoverySnapshot {
@@ -269,11 +436,24 @@ pub struct RecoverySnapshot {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CloseDecision { Save, Discard, Cancel }
+pub enum CloseDecision {
+    Save,
+    Discard,
+    Cancel,
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CloseDisposition { Closed, NeedsDecision(DocumentId), Saving(DocumentId), Cancelled }
+pub enum CloseDisposition {
+    Closed,
+    NeedsDecision(DocumentId),
+    Saving(DocumentId),
+    Cancelled,
+}
 #[derive(Clone, Debug)]
-pub enum ConflictResolution { Overwrite, Reload, SaveAs(DocumentUri) }
+pub enum ConflictResolution {
+    Overwrite,
+    Reload,
+    SaveAs(DocumentUri),
+}
 
 #[derive(Clone, Default)]
 pub struct DocumentManager {
@@ -290,7 +470,10 @@ struct DocumentManagerInner {
 
 impl DocumentManager {
     pub fn register_provider<P: ResourceProvider>(&self, provider: P) {
-        self.inner.providers.write().insert(provider.scheme().to_owned(), Arc::new(provider));
+        self.inner
+            .providers
+            .write()
+            .insert(provider.scheme().to_owned(), Arc::new(provider));
     }
 
     pub fn register_codec<C, I, S>(&self, codec: C, extensions: I)
@@ -300,133 +483,306 @@ impl DocumentManager {
         S: Into<String>,
     {
         let kind = codec.kind();
-        self.inner.codecs.write().insert(kind.clone(), Arc::new(codec));
+        self.inner
+            .codecs
+            .write()
+            .insert(kind.clone(), Arc::new(codec));
         let mut map = self.inner.extensions.write();
-        for extension in extensions { map.insert(extension.into().trim_start_matches('.').to_ascii_lowercase(), kind.clone()); }
+        for extension in extensions {
+            map.insert(
+                extension
+                    .into()
+                    .trim_start_matches('.')
+                    .to_ascii_lowercase(),
+                kind.clone(),
+            );
+        }
     }
 
     #[must_use]
     pub fn infer_kind(&self, uri: &DocumentUri) -> Option<DocumentKind> {
-        let extension = uri.as_str().rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase())?;
+        let extension = uri
+            .as_str()
+            .rsplit_once('.')
+            .map(|(_, extension)| extension.to_ascii_lowercase())?;
         self.inner.extensions.read().get(&extension).cloned()
     }
 
     #[must_use]
     pub fn records(&self) -> Vec<DocumentRecord> {
-        let mut values: Vec<_> = self.inner.documents.read().values().map(|entry| entry.record.clone()).collect();
+        let mut values: Vec<_> = self
+            .inner
+            .documents
+            .read()
+            .values()
+            .map(|entry| entry.record.clone())
+            .collect();
         values.sort_by_key(|record| record.id.clone());
         values
     }
 
-    #[must_use] pub fn record(&self, id: &DocumentId) -> Option<DocumentRecord> { self.inner.documents.read().get(id).map(|entry| entry.record.clone()) }
-    #[must_use] pub fn has_dirty(&self) -> bool { self.inner.documents.read().values().any(|entry| entry.record.dirty() && entry.record.state != DocumentState::Closed) }
+    #[must_use]
+    pub fn record(&self, id: &DocumentId) -> Option<DocumentRecord> {
+        self.inner
+            .documents
+            .read()
+            .get(id)
+            .map(|entry| entry.record.clone())
+    }
+    #[must_use]
+    pub fn has_dirty(&self) -> bool {
+        self.inner
+            .documents
+            .read()
+            .values()
+            .any(|entry| entry.record.dirty() && entry.record.state != DocumentState::Closed)
+    }
 
-    pub fn create<T: Send + Sync + 'static>(&self, kind: impl Into<DocumentKind>, value: T, uri: Option<DocumentUri>) -> DocumentId {
+    pub fn create<T: Send + Sync + 'static>(
+        &self,
+        kind: impl Into<DocumentKind>,
+        value: T,
+        uri: Option<DocumentUri>,
+    ) -> DocumentId {
         let id = DocumentId::new(Uuid::new_v4().to_string());
         let now = now_ms();
-        self.inner.documents.write().insert(id.clone(), DocumentEntry {
-            record: DocumentRecord {
-                id: id.clone(), uri, kind: kind.into(), revision: 1, saved_revision: 0,
-                resource_revision: None, state: DocumentState::Ready, error: None,
-                last_edited_ms: now, last_saved_ms: 0, autosave: AutosavePolicy::Disabled, pending_close: false,
+        self.inner.documents.write().insert(
+            id.clone(),
+            DocumentEntry {
+                record: DocumentRecord {
+                    id: id.clone(),
+                    uri,
+                    kind: kind.into(),
+                    revision: 1,
+                    saved_revision: 0,
+                    resource_revision: None,
+                    state: DocumentState::Ready,
+                    error: None,
+                    last_edited_ms: now,
+                    last_saved_ms: 0,
+                    autosave: AutosavePolicy::Disabled,
+                    pending_close: false,
+                },
+                value: Some(Arc::new(RwLock::new(value))),
+                undo: Vec::new(),
+                redo: Vec::new(),
             },
-            value: Some(Arc::new(RwLock::new(value))),
-            undo: Vec::new(), redo: Vec::new(),
-        });
+        );
         id
     }
 
-    pub fn open(&self, uri: DocumentUri, kind: Option<DocumentKind>, tasks: &TaskRuntime, events: &EventHub) -> Result<DocumentId, DocumentError> {
-        let kind = kind.or_else(|| self.infer_kind(&uri)).ok_or_else(|| DocumentError::UnknownKind(uri.as_str().to_owned()))?;
-        let codec = self.inner.codecs.read().get(&kind).cloned().ok_or_else(|| DocumentError::UnknownKind(kind.0.clone()))?;
-        let provider = self.inner.providers.read().get(uri.scheme()).cloned().ok_or_else(|| DocumentError::UnknownScheme(uri.scheme().to_owned()))?;
+    pub fn open(
+        &self,
+        uri: DocumentUri,
+        kind: Option<DocumentKind>,
+        tasks: &TaskRuntime,
+        events: &EventHub,
+    ) -> Result<DocumentId, DocumentError> {
+        let kind = kind
+            .or_else(|| self.infer_kind(&uri))
+            .ok_or_else(|| DocumentError::UnknownKind(uri.as_str().to_owned()))?;
+        let codec = self
+            .inner
+            .codecs
+            .read()
+            .get(&kind)
+            .cloned()
+            .ok_or_else(|| DocumentError::UnknownKind(kind.0.clone()))?;
+        let provider = self
+            .inner
+            .providers
+            .read()
+            .get(uri.scheme())
+            .cloned()
+            .ok_or_else(|| DocumentError::UnknownScheme(uri.scheme().to_owned()))?;
         let id = DocumentId::new(Uuid::new_v4().to_string());
-        self.inner.documents.write().insert(id.clone(), DocumentEntry {
-            record: DocumentRecord {
-                id: id.clone(), uri: Some(uri.clone()), kind: kind.clone(), revision: 0, saved_revision: 0,
-                resource_revision: None, state: DocumentState::Loading, error: None,
-                last_edited_ms: now_ms(), last_saved_ms: 0, autosave: AutosavePolicy::Disabled, pending_close: false,
-            }, value: None, undo: Vec::new(), redo: Vec::new(),
-        });
+        self.inner.documents.write().insert(
+            id.clone(),
+            DocumentEntry {
+                record: DocumentRecord {
+                    id: id.clone(),
+                    uri: Some(uri.clone()),
+                    kind: kind.clone(),
+                    revision: 0,
+                    saved_revision: 0,
+                    resource_revision: None,
+                    state: DocumentState::Loading,
+                    error: None,
+                    last_edited_ms: now_ms(),
+                    last_saved_ms: 0,
+                    autosave: AutosavePolicy::Disabled,
+                    pending_close: false,
+                },
+                value: None,
+                undo: Vec::new(),
+                redo: Vec::new(),
+            },
+        );
         let manager = self.clone();
         let events = events.clone();
         let task_id = id.clone();
-        tasks.spawn_async(TaskSpec::new(format!("Open {}", uri.as_str())).scope(TaskScope::Document(id.clone())), move |_| async move {
-            match provider.read(uri).await {
-                Ok(snapshot) => match codec.decode(&snapshot.bytes) {
-                    Ok(value) => {
-                        if let Some(entry) = manager.inner.documents.write().get_mut(&task_id) {
-                            entry.value = Some(value);
-                            entry.record.state = DocumentState::Ready;
-                            entry.record.revision = 1;
-                            entry.record.saved_revision = 1;
-                            entry.record.resource_revision = snapshot.revision;
-                            entry.record.last_saved_ms = now_ms();
+        tasks.spawn_async(
+            TaskSpec::new(format!("Open {}", uri.as_str())).scope(TaskScope::Document(id.clone())),
+            move |_| async move {
+                match provider.read(uri).await {
+                    Ok(snapshot) => match codec.decode(&snapshot.bytes) {
+                        Ok(value) => {
+                            if let Some(entry) = manager.inner.documents.write().get_mut(&task_id) {
+                                entry.value = Some(value);
+                                entry.record.state = DocumentState::Ready;
+                                entry.record.revision = 1;
+                                entry.record.saved_revision = 1;
+                                entry.record.resource_revision = snapshot.revision;
+                                entry.record.last_saved_ms = now_ms();
+                            }
+                            events.publish(DocumentOpened { document: task_id });
+                            Ok(())
                         }
-                        events.publish(DocumentOpened { document: task_id });
-                        Ok(())
+                        Err(error) => {
+                            manager.fail(&task_id, &error.to_string());
+                            events.publish(DocumentFailed {
+                                document: task_id,
+                                message: error.to_string(),
+                            });
+                            Err(error.to_string())
+                        }
+                    },
+                    Err(error) => {
+                        manager.fail(&task_id, &error.to_string());
+                        events.publish(DocumentFailed {
+                            document: task_id,
+                            message: error.to_string(),
+                        });
+                        Err(error.to_string())
                     }
-                    Err(error) => { manager.fail(&task_id, &error.to_string()); events.publish(DocumentFailed { document: task_id, message: error.to_string() }); Err(error.to_string()) }
-                },
-                Err(error) => { manager.fail(&task_id, &error.to_string()); events.publish(DocumentFailed { document: task_id, message: error.to_string() }); Err(error.to_string()) }
-            }
-        });
+                }
+            },
+        );
         Ok(id)
     }
 
-    pub fn read<T: Send + Sync + 'static, R>(&self, id: &DocumentId, read: impl FnOnce(&T) -> R) -> Result<R, DocumentError> {
+    pub fn read<T: Send + Sync + 'static, R>(
+        &self,
+        id: &DocumentId,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<R, DocumentError> {
         let value = self.value::<T>(id)?;
         Ok(read(&*value.read()))
     }
 
-    pub fn edit<T: Send + Sync + 'static, R>(&self, id: &DocumentId, edit: impl FnOnce(&mut T) -> R, events: Option<&EventHub>) -> Result<R, DocumentError> {
+    pub fn edit<T: Send + Sync + 'static, R>(
+        &self,
+        id: &DocumentId,
+        edit: impl FnOnce(&mut T) -> R,
+        events: Option<&EventHub>,
+    ) -> Result<R, DocumentError> {
         let value = self.value::<T>(id)?;
         let before = {
             let documents = self.inner.documents.read();
-            let entry = documents.get(id).ok_or_else(|| DocumentError::NotFound(id.clone()))?;
-            self.inner.codecs.read().get(&entry.record.kind).cloned().and_then(|codec| codec.encode(&entry.value.clone()?).ok())
+            let entry = documents
+                .get(id)
+                .ok_or_else(|| DocumentError::NotFound(id.clone()))?;
+            self.inner
+                .codecs
+                .read()
+                .get(&entry.record.kind)
+                .cloned()
+                .and_then(|codec| codec.encode(&entry.value.clone()?).ok())
         };
         let result = edit(&mut *value.write());
         let revision = {
             let mut documents = self.inner.documents.write();
-            let entry = documents.get_mut(id).ok_or_else(|| DocumentError::NotFound(id.clone()))?;
+            let entry = documents
+                .get_mut(id)
+                .ok_or_else(|| DocumentError::NotFound(id.clone()))?;
             if let Some(before) = before {
                 entry.undo.push(before);
-                if entry.undo.len() > 128 { entry.undo.remove(0); }
+                if entry.undo.len() > 128 {
+                    entry.undo.remove(0);
+                }
                 entry.redo.clear();
             }
             entry.record.revision = entry.record.revision.saturating_add(1);
             entry.record.last_edited_ms = now_ms();
-            if entry.record.state != DocumentState::Saving { entry.record.state = DocumentState::Ready; }
+            if entry.record.state != DocumentState::Saving {
+                entry.record.state = DocumentState::Ready;
+            }
             entry.record.revision
         };
-        if let Some(events) = events { events.publish(DocumentChanged { document: id.clone(), revision }); }
+        if let Some(events) = events {
+            events.publish(DocumentChanged {
+                document: id.clone(),
+                revision,
+            });
+        }
         Ok(result)
     }
 
     #[must_use]
-    pub fn can_undo(&self, id: &DocumentId) -> bool { self.inner.documents.read().get(id).is_some_and(|entry| !entry.undo.is_empty()) }
+    pub fn can_undo(&self, id: &DocumentId) -> bool {
+        self.inner
+            .documents
+            .read()
+            .get(id)
+            .is_some_and(|entry| !entry.undo.is_empty())
+    }
     #[must_use]
-    pub fn can_redo(&self, id: &DocumentId) -> bool { self.inner.documents.read().get(id).is_some_and(|entry| !entry.redo.is_empty()) }
+    pub fn can_redo(&self, id: &DocumentId) -> bool {
+        self.inner
+            .documents
+            .read()
+            .get(id)
+            .is_some_and(|entry| !entry.redo.is_empty())
+    }
 
     /// Undo the most recent model edit for one document. Document histories are
     /// isolated from application/workspace histories in `UndoManager`.
-    pub fn undo_document(&self, id: &DocumentId, events: Option<&EventHub>) -> Result<bool, DocumentError> {
+    pub fn undo_document(
+        &self,
+        id: &DocumentId,
+        events: Option<&EventHub>,
+    ) -> Result<bool, DocumentError> {
         self.restore_history(id, true, events)
     }
 
-    pub fn redo_document(&self, id: &DocumentId, events: Option<&EventHub>) -> Result<bool, DocumentError> {
+    pub fn redo_document(
+        &self,
+        id: &DocumentId,
+        events: Option<&EventHub>,
+    ) -> Result<bool, DocumentError> {
         self.restore_history(id, false, events)
     }
 
-    fn restore_history(&self, id: &DocumentId, undo: bool, events: Option<&EventHub>) -> Result<bool, DocumentError> {
+    fn restore_history(
+        &self,
+        id: &DocumentId,
+        undo: bool,
+        events: Option<&EventHub>,
+    ) -> Result<bool, DocumentError> {
         let revision = {
             let mut documents = self.inner.documents.write();
-            let entry = documents.get_mut(id).ok_or_else(|| DocumentError::NotFound(id.clone()))?;
-            let target = if undo { entry.undo.last().cloned() } else { entry.redo.last().cloned() };
-            let Some(target) = target else { return Ok(false) };
-            let codec = self.inner.codecs.read().get(&entry.record.kind).cloned().ok_or_else(|| DocumentError::UnknownKind(entry.record.kind.0.clone()))?;
-            let current = entry.value.clone().ok_or_else(|| DocumentError::NotReady(id.clone()))?;
+            let entry = documents
+                .get_mut(id)
+                .ok_or_else(|| DocumentError::NotFound(id.clone()))?;
+            let target = if undo {
+                entry.undo.last().cloned()
+            } else {
+                entry.redo.last().cloned()
+            };
+            let Some(target) = target else {
+                return Ok(false);
+            };
+            let codec = self
+                .inner
+                .codecs
+                .read()
+                .get(&entry.record.kind)
+                .cloned()
+                .ok_or_else(|| DocumentError::UnknownKind(entry.record.kind.0.clone()))?;
+            let current = entry
+                .value
+                .clone()
+                .ok_or_else(|| DocumentError::NotReady(id.clone()))?;
             let current_bytes = codec.encode(&current)?;
             let restored = codec.decode(&target)?;
             if undo {
@@ -442,76 +798,191 @@ impl DocumentManager {
             entry.record.state = DocumentState::Ready;
             entry.record.revision
         };
-        if let Some(events) = events { events.publish(DocumentChanged { document: id.clone(), revision }); }
+        if let Some(events) = events {
+            events.publish(DocumentChanged {
+                document: id.clone(),
+                revision,
+            });
+        }
         Ok(true)
     }
 
-    fn value<T: Send + Sync + 'static>(&self, id: &DocumentId) -> Result<Arc<RwLock<T>>, DocumentError> {
-        let erased = self.inner.documents.read().get(id).and_then(|entry| entry.value.clone()).ok_or_else(|| DocumentError::NotReady(id.clone()))?;
-        Arc::downcast::<RwLock<T>>(erased).map_err(|_| DocumentError::TypeMismatch(std::any::type_name::<T>()))
+    fn value<T: Send + Sync + 'static>(
+        &self,
+        id: &DocumentId,
+    ) -> Result<Arc<RwLock<T>>, DocumentError> {
+        let erased = self
+            .inner
+            .documents
+            .read()
+            .get(id)
+            .and_then(|entry| entry.value.clone())
+            .ok_or_else(|| DocumentError::NotReady(id.clone()))?;
+        Arc::downcast::<RwLock<T>>(erased)
+            .map_err(|_| DocumentError::TypeMismatch(std::any::type_name::<T>()))
     }
 
-    pub fn set_autosave(&self, id: &DocumentId, policy: AutosavePolicy) -> Result<(), DocumentError> {
+    pub fn set_autosave(
+        &self,
+        id: &DocumentId,
+        policy: AutosavePolicy,
+    ) -> Result<(), DocumentError> {
         let mut documents = self.inner.documents.write();
-        let entry = documents.get_mut(id).ok_or_else(|| DocumentError::NotFound(id.clone()))?;
+        let entry = documents
+            .get_mut(id)
+            .ok_or_else(|| DocumentError::NotFound(id.clone()))?;
         entry.record.autosave = policy;
         Ok(())
     }
 
-    pub fn save(&self, id: &DocumentId, tasks: &TaskRuntime, events: &EventHub) -> Result<(), DocumentError> {
+    pub fn save(
+        &self,
+        id: &DocumentId,
+        tasks: &TaskRuntime,
+        events: &EventHub,
+    ) -> Result<(), DocumentError> {
         self.save_internal(id, None, false, tasks, events)
     }
 
-    pub fn save_as(&self, id: &DocumentId, uri: DocumentUri, tasks: &TaskRuntime, events: &EventHub) -> Result<(), DocumentError> {
+    pub fn save_as(
+        &self,
+        id: &DocumentId,
+        uri: DocumentUri,
+        tasks: &TaskRuntime,
+        events: &EventHub,
+    ) -> Result<(), DocumentError> {
         self.save_internal(id, Some(uri), true, tasks, events)
     }
 
-    fn save_internal(&self, id: &DocumentId, new_uri: Option<DocumentUri>, overwrite: bool, tasks: &TaskRuntime, events: &EventHub) -> Result<(), DocumentError> {
+    fn save_internal(
+        &self,
+        id: &DocumentId,
+        new_uri: Option<DocumentUri>,
+        overwrite: bool,
+        tasks: &TaskRuntime,
+        events: &EventHub,
+    ) -> Result<(), DocumentError> {
         let (uri, provider, bytes, revision, expected) = {
             let documents = self.inner.documents.read();
-            let entry = documents.get(id).ok_or_else(|| DocumentError::NotFound(id.clone()))?;
-            if entry.record.state == DocumentState::Saving { return Err(DocumentError::Busy(id.clone())); }
-            if entry.record.state == DocumentState::Loading { return Err(DocumentError::NotReady(id.clone())); }
-            let uri = new_uri.clone().or_else(|| entry.record.uri.clone()).ok_or_else(|| DocumentError::Resource(ResourceError::Unsupported(DocumentUri::new("<untitled>"))))?;
-            let codec = self.inner.codecs.read().get(&entry.record.kind).cloned().ok_or_else(|| DocumentError::UnknownKind(entry.record.kind.0.clone()))?;
-            let provider = self.inner.providers.read().get(uri.scheme()).cloned().ok_or_else(|| DocumentError::UnknownScheme(uri.scheme().to_owned()))?;
-            let value = entry.value.clone().ok_or_else(|| DocumentError::NotReady(id.clone()))?;
+            let entry = documents
+                .get(id)
+                .ok_or_else(|| DocumentError::NotFound(id.clone()))?;
+            if entry.record.state == DocumentState::Saving {
+                return Err(DocumentError::Busy(id.clone()));
+            }
+            if entry.record.state == DocumentState::Loading {
+                return Err(DocumentError::NotReady(id.clone()));
+            }
+            let uri = new_uri
+                .clone()
+                .or_else(|| entry.record.uri.clone())
+                .ok_or_else(|| {
+                    DocumentError::Resource(ResourceError::Unsupported(DocumentUri::new(
+                        "<untitled>",
+                    )))
+                })?;
+            let codec = self
+                .inner
+                .codecs
+                .read()
+                .get(&entry.record.kind)
+                .cloned()
+                .ok_or_else(|| DocumentError::UnknownKind(entry.record.kind.0.clone()))?;
+            let provider = self
+                .inner
+                .providers
+                .read()
+                .get(uri.scheme())
+                .cloned()
+                .ok_or_else(|| DocumentError::UnknownScheme(uri.scheme().to_owned()))?;
+            let value = entry
+                .value
+                .clone()
+                .ok_or_else(|| DocumentError::NotReady(id.clone()))?;
             let bytes = codec.encode(&value)?;
-            (uri, provider, bytes, entry.record.revision, if overwrite || new_uri.is_some() { None } else { entry.record.resource_revision.clone() })
+            (
+                uri,
+                provider,
+                bytes,
+                entry.record.revision,
+                if overwrite || new_uri.is_some() {
+                    None
+                } else {
+                    entry.record.resource_revision.clone()
+                },
+            )
         };
-        if let Some(entry) = self.inner.documents.write().get_mut(id) { entry.record.state = DocumentState::Saving; entry.record.error = None; }
+        if let Some(entry) = self.inner.documents.write().get_mut(id) {
+            entry.record.state = DocumentState::Saving;
+            entry.record.error = None;
+        }
         let manager = self.clone();
         let events = events.clone();
         let task_id = id.clone();
-        tasks.spawn_async(TaskSpec::new(format!("Save {}", uri.as_str())).scope(TaskScope::Document(id.clone())), move |_| async move {
-            match provider.write(uri.clone(), bytes, expected).await {
-                Ok(resource_revision) => {
-                    let should_close = if let Some(entry) = manager.inner.documents.write().get_mut(&task_id) {
-                        entry.record.uri = Some(uri);
-                        entry.record.resource_revision = Some(resource_revision);
-                        entry.record.saved_revision = revision;
-                        entry.record.state = DocumentState::Ready;
-                        entry.record.last_saved_ms = now_ms();
-                        let should_close = entry.record.pending_close && entry.record.revision == revision;
-                        if entry.record.pending_close && !should_close { entry.record.pending_close = false; }
-                        should_close
-                    } else { false };
-                    events.publish(DocumentSaved { document: task_id.clone(), revision });
-                    if should_close { manager.force_close(&task_id, &events); }
-                    Ok(())
+        tasks.spawn_async(
+            TaskSpec::new(format!("Save {}", uri.as_str())).scope(TaskScope::Document(id.clone())),
+            move |_| async move {
+                match provider.write(uri.clone(), bytes, expected).await {
+                    Ok(resource_revision) => {
+                        let should_close = if let Some(entry) =
+                            manager.inner.documents.write().get_mut(&task_id)
+                        {
+                            entry.record.uri = Some(uri);
+                            entry.record.resource_revision = Some(resource_revision);
+                            entry.record.saved_revision = revision;
+                            entry.record.state = DocumentState::Ready;
+                            entry.record.last_saved_ms = now_ms();
+                            let should_close =
+                                entry.record.pending_close && entry.record.revision == revision;
+                            if entry.record.pending_close && !should_close {
+                                entry.record.pending_close = false;
+                            }
+                            should_close
+                        } else {
+                            false
+                        };
+                        events.publish(DocumentSaved {
+                            document: task_id.clone(),
+                            revision,
+                        });
+                        if should_close {
+                            manager.force_close(&task_id, &events);
+                        }
+                        Ok(())
+                    }
+                    Err(ResourceError::Conflict { current, .. }) => {
+                        if let Some(entry) = manager.inner.documents.write().get_mut(&task_id) {
+                            entry.record.state = DocumentState::Conflict;
+                            entry.record.error = Some("resource changed externally".into());
+                            entry.record.pending_close = false;
+                        }
+                        events.publish(DocumentConflict {
+                            document: task_id,
+                            current,
+                        });
+                        Err("resource conflict".into())
+                    }
+                    Err(error) => {
+                        manager.fail(&task_id, &error.to_string());
+                        events.publish(DocumentFailed {
+                            document: task_id,
+                            message: error.to_string(),
+                        });
+                        Err(error.to_string())
+                    }
                 }
-                Err(ResourceError::Conflict { current, .. }) => {
-                    if let Some(entry) = manager.inner.documents.write().get_mut(&task_id) { entry.record.state = DocumentState::Conflict; entry.record.error = Some("resource changed externally".into()); entry.record.pending_close = false; }
-                    events.publish(DocumentConflict { document: task_id, current });
-                    Err("resource conflict".into())
-                }
-                Err(error) => { manager.fail(&task_id, &error.to_string()); events.publish(DocumentFailed { document: task_id, message: error.to_string() }); Err(error.to_string()) }
-            }
-        });
+            },
+        );
         Ok(())
     }
 
-    pub fn resolve_conflict(&self, id: &DocumentId, resolution: ConflictResolution, tasks: &TaskRuntime, events: &EventHub) -> Result<(), DocumentError> {
+    pub fn resolve_conflict(
+        &self,
+        id: &DocumentId,
+        resolution: ConflictResolution,
+        tasks: &TaskRuntime,
+        events: &EventHub,
+    ) -> Result<(), DocumentError> {
         match resolution {
             ConflictResolution::Overwrite => self.save_internal(id, None, true, tasks, events),
             ConflictResolution::SaveAs(uri) => self.save_as(id, uri, tasks, events),
@@ -519,76 +990,141 @@ impl DocumentManager {
         }
     }
 
-    pub fn reload(&self, id: &DocumentId, tasks: &TaskRuntime, events: &EventHub) -> Result<(), DocumentError> {
+    pub fn reload(
+        &self,
+        id: &DocumentId,
+        tasks: &TaskRuntime,
+        events: &EventHub,
+    ) -> Result<(), DocumentError> {
         let (uri, kind) = {
             let documents = self.inner.documents.read();
-            let entry = documents.get(id).ok_or_else(|| DocumentError::NotFound(id.clone()))?;
-            (entry.record.uri.clone().ok_or_else(|| DocumentError::NotReady(id.clone()))?, entry.record.kind.clone())
+            let entry = documents
+                .get(id)
+                .ok_or_else(|| DocumentError::NotFound(id.clone()))?;
+            (
+                entry
+                    .record
+                    .uri
+                    .clone()
+                    .ok_or_else(|| DocumentError::NotReady(id.clone()))?,
+                entry.record.kind.clone(),
+            )
         };
-        let codec = self.inner.codecs.read().get(&kind).cloned().ok_or_else(|| DocumentError::UnknownKind(kind.0.clone()))?;
-        let provider = self.inner.providers.read().get(uri.scheme()).cloned().ok_or_else(|| DocumentError::UnknownScheme(uri.scheme().to_owned()))?;
-        if let Some(entry) = self.inner.documents.write().get_mut(id) { entry.record.state = DocumentState::Loading; entry.record.error = None; }
-        let manager = self.clone(); let events = events.clone(); let task_id = id.clone();
-        tasks.spawn_async(TaskSpec::new(format!("Reload {}", uri.as_str())).scope(TaskScope::Document(id.clone())), move |_| async move {
-            match provider.read(uri).await {
-                Ok(snapshot) => match codec.decode(&snapshot.bytes) {
-                    Ok(value) => {
-                        if let Some(entry) = manager.inner.documents.write().get_mut(&task_id) {
-                            entry.value = Some(value);
-                            entry.record.resource_revision = snapshot.revision;
-                            entry.record.revision = entry.record.revision.saturating_add(1);
-                            entry.record.saved_revision = entry.record.revision;
-                            entry.record.state = DocumentState::Ready;
-                            entry.record.last_saved_ms = now_ms();
-                            entry.undo.clear();
-                            entry.redo.clear();
+        let codec = self
+            .inner
+            .codecs
+            .read()
+            .get(&kind)
+            .cloned()
+            .ok_or_else(|| DocumentError::UnknownKind(kind.0.clone()))?;
+        let provider = self
+            .inner
+            .providers
+            .read()
+            .get(uri.scheme())
+            .cloned()
+            .ok_or_else(|| DocumentError::UnknownScheme(uri.scheme().to_owned()))?;
+        if let Some(entry) = self.inner.documents.write().get_mut(id) {
+            entry.record.state = DocumentState::Loading;
+            entry.record.error = None;
+        }
+        let manager = self.clone();
+        let events = events.clone();
+        let task_id = id.clone();
+        tasks.spawn_async(
+            TaskSpec::new(format!("Reload {}", uri.as_str()))
+                .scope(TaskScope::Document(id.clone())),
+            move |_| async move {
+                match provider.read(uri).await {
+                    Ok(snapshot) => match codec.decode(&snapshot.bytes) {
+                        Ok(value) => {
+                            if let Some(entry) = manager.inner.documents.write().get_mut(&task_id) {
+                                entry.value = Some(value);
+                                entry.record.resource_revision = snapshot.revision;
+                                entry.record.revision = entry.record.revision.saturating_add(1);
+                                entry.record.saved_revision = entry.record.revision;
+                                entry.record.state = DocumentState::Ready;
+                                entry.record.last_saved_ms = now_ms();
+                                entry.undo.clear();
+                                entry.redo.clear();
+                            }
+                            events.publish(DocumentOpened { document: task_id });
+                            Ok(())
                         }
-                        events.publish(DocumentOpened { document: task_id });
-                        Ok(())
-                    }
+                        Err(error) => {
+                            let message = error.to_string();
+                            manager.fail(&task_id, &message);
+                            events.publish(DocumentFailed {
+                                document: task_id,
+                                message: message.clone(),
+                            });
+                            Err(message)
+                        }
+                    },
                     Err(error) => {
                         let message = error.to_string();
                         manager.fail(&task_id, &message);
-                        events.publish(DocumentFailed { document: task_id, message: message.clone() });
+                        events.publish(DocumentFailed {
+                            document: task_id,
+                            message: message.clone(),
+                        });
                         Err(message)
                     }
-                },
-                Err(error) => {
-                    let message = error.to_string();
-                    manager.fail(&task_id, &message);
-                    events.publish(DocumentFailed { document: task_id, message: message.clone() });
-                    Err(message)
                 }
-            }
-        });
+            },
+        );
         Ok(())
     }
 
-    pub fn request_close(&self, id: &DocumentId, decision: Option<CloseDecision>, tasks: &TaskRuntime, events: &EventHub) -> Result<CloseDisposition, DocumentError> {
-        let record = self.record(id).ok_or_else(|| DocumentError::NotFound(id.clone()))?;
+    pub fn request_close(
+        &self,
+        id: &DocumentId,
+        decision: Option<CloseDecision>,
+        tasks: &TaskRuntime,
+        events: &EventHub,
+    ) -> Result<CloseDisposition, DocumentError> {
+        let record = self
+            .record(id)
+            .ok_or_else(|| DocumentError::NotFound(id.clone()))?;
         if record.state == DocumentState::Saving {
             if matches!(decision, Some(CloseDecision::Cancel)) {
-                if let Some(entry) = self.inner.documents.write().get_mut(id) { entry.record.pending_close = false; }
+                if let Some(entry) = self.inner.documents.write().get_mut(id) {
+                    entry.record.pending_close = false;
+                }
                 return Ok(CloseDisposition::Cancelled);
             }
             // A write is already in flight and cannot be forcibly interrupted in
             // a portable way. Keep the document alive, then close only if that
             // write still represents the latest document revision.
-            if let Some(entry) = self.inner.documents.write().get_mut(id) { entry.record.pending_close = true; }
+            if let Some(entry) = self.inner.documents.write().get_mut(id) {
+                entry.record.pending_close = true;
+            }
             return Ok(CloseDisposition::Saving(id.clone()));
         }
-        if !record.dirty() { self.force_close(id, events); return Ok(CloseDisposition::Closed); }
+        if !record.dirty() {
+            self.force_close(id, events);
+            return Ok(CloseDisposition::Closed);
+        }
         match decision {
             None => Ok(CloseDisposition::NeedsDecision(id.clone())),
             Some(CloseDecision::Cancel) => {
-                if let Some(entry) = self.inner.documents.write().get_mut(id) { entry.record.pending_close = false; }
+                if let Some(entry) = self.inner.documents.write().get_mut(id) {
+                    entry.record.pending_close = false;
+                }
                 Ok(CloseDisposition::Cancelled)
             }
-            Some(CloseDecision::Discard) => { self.force_close(id, events); Ok(CloseDisposition::Closed) }
+            Some(CloseDecision::Discard) => {
+                self.force_close(id, events);
+                Ok(CloseDisposition::Closed)
+            }
             Some(CloseDecision::Save) => {
-                if let Some(entry) = self.inner.documents.write().get_mut(id) { entry.record.pending_close = true; }
+                if let Some(entry) = self.inner.documents.write().get_mut(id) {
+                    entry.record.pending_close = true;
+                }
                 if let Err(error) = self.save(id, tasks, events) {
-                    if let Some(entry) = self.inner.documents.write().get_mut(id) { entry.record.pending_close = false; }
+                    if let Some(entry) = self.inner.documents.write().get_mut(id) {
+                        entry.record.pending_close = false;
+                    }
                     return Err(error);
                 }
                 Ok(CloseDisposition::Saving(id.clone()))
@@ -599,53 +1135,123 @@ impl DocumentManager {
     fn force_close(&self, id: &DocumentId, events: &EventHub) {
         if let Some(mut entry) = self.inner.documents.write().remove(id) {
             entry.record.state = DocumentState::Closed;
-            events.publish(DocumentClosed { document: id.clone() });
+            events.publish(DocumentClosed {
+                document: id.clone(),
+            });
         }
     }
 
     fn fail(&self, id: &DocumentId, message: &str) {
-        if let Some(entry) = self.inner.documents.write().get_mut(id) { entry.record.state = DocumentState::Failed; entry.record.error = Some(message.to_owned()); entry.record.pending_close = false; }
+        if let Some(entry) = self.inner.documents.write().get_mut(id) {
+            entry.record.state = DocumentState::Failed;
+            entry.record.error = Some(message.to_owned());
+            entry.record.pending_close = false;
+        }
     }
 
     pub fn recovery_snapshot(&self, id: &DocumentId) -> Result<RecoverySnapshot, DocumentError> {
         let documents = self.inner.documents.read();
-        let entry = documents.get(id).ok_or_else(|| DocumentError::NotFound(id.clone()))?;
-        let codec = self.inner.codecs.read().get(&entry.record.kind).cloned().ok_or_else(|| DocumentError::UnknownKind(entry.record.kind.0.clone()))?;
-        let value = entry.value.clone().ok_or_else(|| DocumentError::NotReady(id.clone()))?;
-        Ok(RecoverySnapshot { document: id.clone(), uri: entry.record.uri.clone(), kind: entry.record.kind.clone(), revision: entry.record.revision, resource_revision: entry.record.resource_revision.clone(), bytes: codec.encode(&value)? })
+        let entry = documents
+            .get(id)
+            .ok_or_else(|| DocumentError::NotFound(id.clone()))?;
+        let codec = self
+            .inner
+            .codecs
+            .read()
+            .get(&entry.record.kind)
+            .cloned()
+            .ok_or_else(|| DocumentError::UnknownKind(entry.record.kind.0.clone()))?;
+        let value = entry
+            .value
+            .clone()
+            .ok_or_else(|| DocumentError::NotReady(id.clone()))?;
+        Ok(RecoverySnapshot {
+            document: id.clone(),
+            uri: entry.record.uri.clone(),
+            kind: entry.record.kind.clone(),
+            revision: entry.record.revision,
+            resource_revision: entry.record.resource_revision.clone(),
+            bytes: codec.encode(&value)?,
+        })
     }
 
     pub fn recovery_snapshots(&self) -> Vec<RecoverySnapshot> {
-        self.records().into_iter().filter(|record| record.dirty()).filter_map(|record| self.recovery_snapshot(&record.id).ok()).collect()
+        self.records()
+            .into_iter()
+            .filter(|record| record.dirty())
+            .filter_map(|record| self.recovery_snapshot(&record.id).ok())
+            .collect()
     }
 
-    pub fn restore_recovery(&self, snapshot: RecoverySnapshot, events: Option<&EventHub>) -> Result<DocumentId, DocumentError> {
-        let codec = self.inner.codecs.read().get(&snapshot.kind).cloned().ok_or_else(|| DocumentError::UnknownKind(snapshot.kind.0.clone()))?;
+    pub fn restore_recovery(
+        &self,
+        snapshot: RecoverySnapshot,
+        events: Option<&EventHub>,
+    ) -> Result<DocumentId, DocumentError> {
+        let codec = self
+            .inner
+            .codecs
+            .read()
+            .get(&snapshot.kind)
+            .cloned()
+            .ok_or_else(|| DocumentError::UnknownKind(snapshot.kind.0.clone()))?;
         let value = codec.decode(&snapshot.bytes)?;
         let id = snapshot.document;
         let now = now_ms();
-        self.inner.documents.write().insert(id.clone(), DocumentEntry {
-            record: DocumentRecord {
-                id: id.clone(), uri: snapshot.uri, kind: snapshot.kind, revision: snapshot.revision.max(1), saved_revision: 0,
-                resource_revision: snapshot.resource_revision, state: DocumentState::Ready, error: None, last_edited_ms: now, last_saved_ms: 0,
-                autosave: AutosavePolicy::Disabled, pending_close: false,
-            }, value: Some(value), undo: Vec::new(), redo: Vec::new(),
-        });
-        if let Some(events) = events { events.publish(DocumentOpened { document: id.clone() }); }
+        self.inner.documents.write().insert(
+            id.clone(),
+            DocumentEntry {
+                record: DocumentRecord {
+                    id: id.clone(),
+                    uri: snapshot.uri,
+                    kind: snapshot.kind,
+                    revision: snapshot.revision.max(1),
+                    saved_revision: 0,
+                    resource_revision: snapshot.resource_revision,
+                    state: DocumentState::Ready,
+                    error: None,
+                    last_edited_ms: now,
+                    last_saved_ms: 0,
+                    autosave: AutosavePolicy::Disabled,
+                    pending_close: false,
+                },
+                value: Some(value),
+                undo: Vec::new(),
+                redo: Vec::new(),
+            },
+        );
+        if let Some(events) = events {
+            events.publish(DocumentOpened {
+                document: id.clone(),
+            });
+        }
         Ok(id)
     }
 
     pub fn autosave_due(&self, tasks: &TaskRuntime, events: &EventHub) {
         let now = now_ms();
-        let due: Vec<_> = self.records().into_iter().filter(|record| {
-            if !record.dirty() || record.uri.is_none() || record.state != DocumentState::Ready { return false; }
-            match record.autosave {
-                AutosavePolicy::Disabled => false,
-                AutosavePolicy::AfterIdle { millis } => now.saturating_sub(record.last_edited_ms) >= millis,
-                AutosavePolicy::Interval { millis } => now.saturating_sub(record.last_saved_ms) >= millis,
-            }
-        }).map(|record| record.id).collect();
-        for id in due { let _ = self.save(&id, tasks, events); }
+        let due: Vec<_> = self
+            .records()
+            .into_iter()
+            .filter(|record| {
+                if !record.dirty() || record.uri.is_none() || record.state != DocumentState::Ready {
+                    return false;
+                }
+                match record.autosave {
+                    AutosavePolicy::Disabled => false,
+                    AutosavePolicy::AfterIdle { millis } => {
+                        now.saturating_sub(record.last_edited_ms) >= millis
+                    }
+                    AutosavePolicy::Interval { millis } => {
+                        now.saturating_sub(record.last_saved_ms) >= millis
+                    }
+                }
+            })
+            .map(|record| record.id)
+            .collect();
+        for id in due {
+            let _ = self.save(&id, tasks, events);
+        }
     }
 }
 
@@ -654,7 +1260,10 @@ mod tests {
     use super::*;
     use std::{thread, time::Duration};
 
-    #[derive(Debug, Serialize, Deserialize, PartialEq)] struct Note { text: String }
+    #[derive(Debug, Serialize, Deserialize, PartialEq)]
+    struct Note {
+        text: String,
+    }
 
     #[test]
     fn memory_documents_load_edit_save_and_detect_conflicts() {
@@ -666,14 +1275,30 @@ mod tests {
         documents.register_codec(JsonDocumentCodec::<Note>::new("note"), ["json"]);
         let tasks = TaskRuntime::default();
         let events = EventHub::default();
-        let id = documents.open(uri.clone(), Some(DocumentKind::from("note")), &tasks, &events).unwrap();
-        wait_until(|| documents.record(&id).is_some_and(|record| record.state == DocumentState::Ready));
-        documents.edit::<Note, _>(&id, |note| note.text = "local".into(), Some(&events)).unwrap();
+        let id = documents
+            .open(
+                uri.clone(),
+                Some(DocumentKind::from("note")),
+                &tasks,
+                &events,
+            )
+            .unwrap();
+        wait_until(|| {
+            documents
+                .record(&id)
+                .is_some_and(|record| record.state == DocumentState::Ready)
+        });
+        documents
+            .edit::<Note, _>(&id, |note| note.text = "local".into(), Some(&events))
+            .unwrap();
         provider.seed(uri, br#"{"text":"external"}"#.to_vec());
         documents.save(&id, &tasks, &events).unwrap();
-        wait_until(|| documents.record(&id).is_some_and(|record| record.state == DocumentState::Conflict));
+        wait_until(|| {
+            documents
+                .record(&id)
+                .is_some_and(|record| record.state == DocumentState::Conflict)
+        });
     }
-
 
     #[test]
     fn document_history_is_isolated_and_recovery_preserves_conflict_revision() {
@@ -685,15 +1310,38 @@ mod tests {
         documents.register_codec(JsonDocumentCodec::<Note>::new("note"), ["json"]);
         let tasks = TaskRuntime::default();
         let events = EventHub::default();
-        let id = documents.open(uri.clone(), Some(DocumentKind::from("note")), &tasks, &events).unwrap();
-        wait_until(|| documents.record(&id).is_some_and(|record| record.state == DocumentState::Ready));
+        let id = documents
+            .open(
+                uri.clone(),
+                Some(DocumentKind::from("note")),
+                &tasks,
+                &events,
+            )
+            .unwrap();
+        wait_until(|| {
+            documents
+                .record(&id)
+                .is_some_and(|record| record.state == DocumentState::Ready)
+        });
 
-        documents.edit::<Note, _>(&id, |note| note.text = "two".into(), Some(&events)).unwrap();
+        documents
+            .edit::<Note, _>(&id, |note| note.text = "two".into(), Some(&events))
+            .unwrap();
         assert!(documents.can_undo(&id));
         assert!(documents.undo_document(&id, Some(&events)).unwrap());
-        assert_eq!(documents.read::<Note, _>(&id, |note| note.text.clone()).unwrap(), "one");
+        assert_eq!(
+            documents
+                .read::<Note, _>(&id, |note| note.text.clone())
+                .unwrap(),
+            "one"
+        );
         assert!(documents.redo_document(&id, Some(&events)).unwrap());
-        assert_eq!(documents.read::<Note, _>(&id, |note| note.text.clone()).unwrap(), "two");
+        assert_eq!(
+            documents
+                .read::<Note, _>(&id, |note| note.text.clone())
+                .unwrap(),
+            "two"
+        );
 
         let snapshot = documents.recovery_snapshot(&id).unwrap();
         let recovered = DocumentManager::default();
@@ -702,11 +1350,20 @@ mod tests {
         let recovered_id = recovered.restore_recovery(snapshot, Some(&events)).unwrap();
         provider.seed(uri, br#"{"text":"external"}"#.to_vec());
         recovered.save(&recovered_id, &tasks, &events).unwrap();
-        wait_until(|| recovered.record(&recovered_id).is_some_and(|record| record.state == DocumentState::Conflict));
+        wait_until(|| {
+            recovered
+                .record(&recovered_id)
+                .is_some_and(|record| record.state == DocumentState::Conflict)
+        });
     }
 
     fn wait_until(predicate: impl Fn() -> bool) {
-        for _ in 0..200 { if predicate() { return; } thread::sleep(Duration::from_millis(5)); }
+        for _ in 0..200 {
+            if predicate() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
         panic!("condition not reached");
     }
 }

@@ -20,14 +20,24 @@ impl<A> FnUndoCommand<A> {
         undo: impl FnMut(&mut A) -> Result<(), String> + Send + 'static,
         redo: impl FnMut(&mut A) -> Result<(), String> + Send + 'static,
     ) -> Self {
-        Self { title: title.into(), undo: Box::new(undo), redo: Box::new(redo) }
+        Self {
+            title: title.into(),
+            undo: Box::new(undo),
+            redo: Box::new(redo),
+        }
     }
 }
 
 impl<A> UndoCommand<A> for FnUndoCommand<A> {
-    fn title(&self) -> &str { &self.title }
-    fn undo(&mut self, app: &mut A) -> Result<(), String> { (self.undo)(app) }
-    fn redo(&mut self, app: &mut A) -> Result<(), String> { (self.redo)(app) }
+    fn title(&self) -> &str {
+        &self.title
+    }
+    fn undo(&mut self, app: &mut A) -> Result<(), String> {
+        (self.undo)(app)
+    }
+    fn redo(&mut self, app: &mut A) -> Result<(), String> {
+        (self.redo)(app)
+    }
 }
 
 pub struct UndoStack<A> {
@@ -47,20 +57,33 @@ impl<A> fmt::Debug for UndoStack<A> {
 }
 
 impl<A> Default for UndoStack<A> {
-    fn default() -> Self { Self { undo: Vec::new(), redo: Vec::new(), limit: 256 } }
+    fn default() -> Self {
+        Self {
+            undo: Vec::new(),
+            redo: Vec::new(),
+            limit: 256,
+        }
+    }
 }
 
 impl<A> UndoStack<A> {
     pub fn push(&mut self, command: impl UndoCommand<A> + 'static) {
         self.redo.clear();
         self.undo.push(Box::new(command));
-        if self.undo.len() > self.limit { self.undo.remove(0); }
+        if self.undo.len() > self.limit {
+            self.undo.remove(0);
+        }
     }
 
-    pub fn clear(&mut self) { self.undo.clear(); self.redo.clear(); }
+    pub fn clear(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+    }
 
     pub fn undo(&mut self, app: &mut A) -> Result<Option<String>, String> {
-        let Some(mut command) = self.undo.pop() else { return Ok(None) };
+        let Some(mut command) = self.undo.pop() else {
+            return Ok(None);
+        };
         if let Err(error) = command.undo(app) {
             self.undo.push(command);
             return Err(error);
@@ -71,7 +94,9 @@ impl<A> UndoStack<A> {
     }
 
     pub fn redo(&mut self, app: &mut A) -> Result<Option<String>, String> {
-        let Some(mut command) = self.redo.pop() else { return Ok(None) };
+        let Some(mut command) = self.redo.pop() else {
+            return Ok(None);
+        };
         if let Err(error) = command.redo(app) {
             self.redo.push(command);
             return Err(error);
@@ -81,9 +106,18 @@ impl<A> UndoStack<A> {
         Ok(Some(title))
     }
 
-    #[must_use] pub fn undo_title(&self) -> Option<&str> { self.undo.last().map(|c| c.title()) }
-    #[must_use] pub fn redo_title(&self) -> Option<&str> { self.redo.last().map(|c| c.title()) }
-    #[must_use] pub fn is_empty(&self) -> bool { self.undo.is_empty() && self.redo.is_empty() }
+    #[must_use]
+    pub fn undo_title(&self) -> Option<&str> {
+        self.undo.last().map(|c| c.title())
+    }
+    #[must_use]
+    pub fn redo_title(&self) -> Option<&str> {
+        self.redo.last().map(|c| c.title())
+    }
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.undo.is_empty() && self.redo.is_empty()
+    }
 }
 
 /// Undo domains prevent an editor action from sharing history with unrelated
@@ -114,12 +148,22 @@ impl<A> fmt::Debug for UndoManager<A> {
 }
 
 impl<A> Default for UndoManager<A> {
-    fn default() -> Self { Self { stacks: HashMap::new(), active: UndoScope::Application } }
+    fn default() -> Self {
+        Self {
+            stacks: HashMap::new(),
+            active: UndoScope::Application,
+        }
+    }
 }
 
 impl<A> UndoManager<A> {
-    pub fn set_active(&mut self, scope: UndoScope) { self.active = scope; }
-    #[must_use] pub fn active(&self) -> &UndoScope { &self.active }
+    pub fn set_active(&mut self, scope: UndoScope) {
+        self.active = scope;
+    }
+    #[must_use]
+    pub fn active(&self) -> &UndoScope {
+        &self.active
+    }
 
     pub fn push(&mut self, command: impl UndoCommand<A> + 'static) {
         self.push_in(self.active.clone(), command);
@@ -147,13 +191,19 @@ impl<A> UndoManager<A> {
 
     #[must_use]
     pub fn undo_title(&self) -> Option<&str> {
-        self.stacks.get(&self.active).and_then(UndoStack::undo_title)
+        self.stacks
+            .get(&self.active)
+            .and_then(UndoStack::undo_title)
     }
 
     #[must_use]
     pub fn redo_title(&self) -> Option<&str> {
-        self.stacks.get(&self.active).and_then(UndoStack::redo_title)
+        self.stacks
+            .get(&self.active)
+            .and_then(UndoStack::redo_title)
     }
 
-    pub fn clear_scope(&mut self, scope: &UndoScope) { self.stacks.remove(scope); }
+    pub fn clear_scope(&mut self, scope: &UndoScope) {
+        self.stacks.remove(scope);
+    }
 }

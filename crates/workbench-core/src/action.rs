@@ -27,22 +27,39 @@ pub struct Command<Args = (), Output = ()> {
 impl<Args, Output> Command<Args, Output> {
     #[must_use]
     pub const fn new(id: &'static str) -> Self {
-        Self { id, marker: PhantomData }
+        Self {
+            id,
+            marker: PhantomData,
+        }
     }
 
     #[must_use]
-    pub const fn id(&self) -> &'static str { self.id }
+    pub const fn id(&self) -> &'static str {
+        self.id
+    }
 }
 
 impl<Args, Output> Copy for Command<Args, Output> {}
-impl<Args, Output> Clone for Command<Args, Output> { fn clone(&self) -> Self { *self } }
-impl<Args, Output> std::fmt::Debug for Command<Args, Output> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.debug_tuple("Command").field(&self.id).finish() }
+impl<Args, Output> Clone for Command<Args, Output> {
+    fn clone(&self) -> Self {
+        *self
+    }
 }
-impl<Args, Output> PartialEq for Command<Args, Output> { fn eq(&self, other: &Self) -> bool { self.id == other.id } }
+impl<Args, Output> std::fmt::Debug for Command<Args, Output> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Command").field(&self.id).finish()
+    }
+}
+impl<Args, Output> PartialEq for Command<Args, Output> {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
 impl<Args, Output> Eq for Command<Args, Output> {}
 impl<Args, Output> std::hash::Hash for Command<Args, Output> {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) { std::hash::Hash::hash(&self.id, state); }
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&self.id, state);
+    }
 }
 
 /// 0.2-compatible name for unit-output commands.
@@ -73,12 +90,36 @@ impl CommandMetadata {
         }
     }
 
-    #[must_use] pub fn description(mut self, value: impl Into<String>) -> Self { self.description = value.into(); self }
-    #[must_use] pub fn category(mut self, value: impl Into<String>) -> Self { self.category = value.into(); self }
-    #[must_use] pub fn icon(mut self, value: impl Into<String>) -> Self { self.icon = Some(value.into()); self }
-    #[must_use] pub fn when(mut self, expr: ContextExpr) -> Self { self.when = expr; self }
-    #[must_use] pub fn visible_when(mut self, expr: ContextExpr) -> Self { self.visible_when = expr; self }
-    #[must_use] pub fn dangerous(mut self, value: bool) -> Self { self.dangerous = value; self }
+    #[must_use]
+    pub fn description(mut self, value: impl Into<String>) -> Self {
+        self.description = value.into();
+        self
+    }
+    #[must_use]
+    pub fn category(mut self, value: impl Into<String>) -> Self {
+        self.category = value.into();
+        self
+    }
+    #[must_use]
+    pub fn icon(mut self, value: impl Into<String>) -> Self {
+        self.icon = Some(value.into());
+        self
+    }
+    #[must_use]
+    pub fn when(mut self, expr: ContextExpr) -> Self {
+        self.when = expr;
+        self
+    }
+    #[must_use]
+    pub fn visible_when(mut self, expr: ContextExpr) -> Self {
+        self.visible_when = expr;
+        self
+    }
+    #[must_use]
+    pub fn dangerous(mut self, value: bool) -> Self {
+        self.dangerous = value;
+        self
+    }
 }
 
 pub type ActionMetadata = CommandMetadata;
@@ -119,7 +160,9 @@ impl CommandInvocation {
     }
 
     #[must_use]
-    pub fn unit<Output>(command: Command<(), Output>) -> Self { Self::new(command, ()) }
+    pub fn unit<Output>(command: Command<(), Output>) -> Self {
+        Self::new(command, ())
+    }
 
     /// Build an invocation from an erased command id and JSON arguments. This is
     /// used by menus, notifications, agents and persisted invocations that no
@@ -135,7 +178,10 @@ impl CommandInvocation {
     }
 
     #[must_use]
-    pub fn from_source(mut self, source: CommandSource) -> Self { self.source = source; self }
+    pub fn from_source(mut self, source: CommandSource) -> Self {
+        self.source = source;
+        self
+    }
 }
 
 pub type ActionInvocation = CommandInvocation;
@@ -167,7 +213,12 @@ pub struct CommandContext {
 
 impl CommandContext {
     #[must_use]
-    pub fn with_services(services: ServiceRegistry) -> Self { Self { services, ..Self::default() } }
+    pub fn with_services(services: ServiceRegistry) -> Self {
+        Self {
+            services,
+            ..Self::default()
+        }
+    }
 
     pub fn service<T: std::any::Any + Send + Sync>(&self) -> Result<Arc<T>, crate::ServiceError> {
         self.services.resolve::<T>()
@@ -177,9 +228,15 @@ impl CommandContext {
         self.effects.push(WorkbenchEffect::Navigate(request));
     }
 
-    pub fn notify(&mut self, notification: Notification) { self.notifications.push(notification); }
-    pub fn dispatch(&mut self, invocation: CommandInvocation) { self.follow_up_commands.push(invocation); }
-    pub fn effect(&mut self, effect: WorkbenchEffect) { self.effects.push(effect); }
+    pub fn notify(&mut self, notification: Notification) {
+        self.notifications.push(notification);
+    }
+    pub fn dispatch(&mut self, invocation: CommandInvocation) {
+        self.follow_up_commands.push(invocation);
+    }
+    pub fn effect(&mut self, effect: WorkbenchEffect) {
+        self.effects.push(effect);
+    }
 }
 
 pub type ActionContext = CommandContext;
@@ -208,7 +265,8 @@ enum HandlerError {
     OutputSerialization(String),
 }
 
-type Handler<A> = Arc<dyn Fn(&mut A, Value, &mut CommandContext) -> Result<Value, HandlerError> + Send + Sync>;
+type Handler<A> =
+    Arc<dyn Fn(&mut A, Value, &mut CommandContext) -> Result<Value, HandlerError> + Send + Sync>;
 
 struct CommandEntry<A> {
     descriptor: CommandDescriptor,
@@ -217,7 +275,10 @@ struct CommandEntry<A> {
 
 impl<A> Clone for CommandEntry<A> {
     fn clone(&self) -> Self {
-        Self { descriptor: self.descriptor.clone(), handler: Arc::clone(&self.handler) }
+        Self {
+            descriptor: self.descriptor.clone(),
+            handler: Arc::clone(&self.handler),
+        }
     }
 }
 
@@ -226,11 +287,19 @@ pub struct CommandRegistry<A> {
 }
 
 impl<A> Clone for CommandRegistry<A> {
-    fn clone(&self) -> Self { Self { entries: self.entries.clone() } }
+    fn clone(&self) -> Self {
+        Self {
+            entries: self.entries.clone(),
+        }
+    }
 }
 
 impl<A> Default for CommandRegistry<A> {
-    fn default() -> Self { Self { entries: IndexMap::new() } }
+    fn default() -> Self {
+        Self {
+            entries: IndexMap::new(),
+        }
+    }
 }
 
 impl<A> CommandRegistry<A> {
@@ -248,10 +317,13 @@ impl<A> CommandRegistry<A> {
         let command_id = id.clone();
         let erased = move |app: &mut A, value: Value, cx: &mut CommandContext| {
             let args = serde_json::from_value::<Args>(value).map_err(|error| {
-                HandlerError::InvalidArguments(format!("failed to decode arguments for {command_id}: {error}"))
+                HandlerError::InvalidArguments(format!(
+                    "failed to decode arguments for {command_id}: {error}"
+                ))
             })?;
             let output = handler(app, args, cx).map_err(HandlerError::Handler)?;
-            serde_json::to_value(output).map_err(|error| HandlerError::OutputSerialization(error.to_string()))
+            serde_json::to_value(output)
+                .map_err(|error| HandlerError::OutputSerialization(error.to_string()))
         };
 
         self.entries.insert(
@@ -269,12 +341,30 @@ impl<A> CommandRegistry<A> {
         );
     }
 
-    #[must_use] pub fn descriptor(&self, id: &ActionId) -> Option<&CommandDescriptor> { self.entries.get(id).map(|entry| &entry.descriptor) }
-    pub fn descriptors(&self) -> impl Iterator<Item = &CommandDescriptor> { self.entries.values().map(|entry| &entry.descriptor) }
-    #[must_use] pub fn contains(&self, id: &ActionId) -> bool { self.entries.contains_key(id) }
-    pub fn remove(&mut self, id: &ActionId) -> bool { self.entries.shift_remove(id).is_some() }
-    #[must_use] pub fn is_enabled(&self, id: &ActionId, contexts: &ContextStore) -> bool { self.descriptor(id).is_some_and(|d| contexts.evaluate(&d.metadata.when)) }
-    #[must_use] pub fn is_visible(&self, id: &ActionId, contexts: &ContextStore) -> bool { self.descriptor(id).is_some_and(|d| contexts.evaluate(&d.metadata.visible_when)) }
+    #[must_use]
+    pub fn descriptor(&self, id: &ActionId) -> Option<&CommandDescriptor> {
+        self.entries.get(id).map(|entry| &entry.descriptor)
+    }
+    pub fn descriptors(&self) -> impl Iterator<Item = &CommandDescriptor> {
+        self.entries.values().map(|entry| &entry.descriptor)
+    }
+    #[must_use]
+    pub fn contains(&self, id: &ActionId) -> bool {
+        self.entries.contains_key(id)
+    }
+    pub fn remove(&mut self, id: &ActionId) -> bool {
+        self.entries.shift_remove(id).is_some()
+    }
+    #[must_use]
+    pub fn is_enabled(&self, id: &ActionId, contexts: &ContextStore) -> bool {
+        self.descriptor(id)
+            .is_some_and(|d| contexts.evaluate(&d.metadata.when))
+    }
+    #[must_use]
+    pub fn is_visible(&self, id: &ActionId, contexts: &ContextStore) -> bool {
+        self.descriptor(id)
+            .is_some_and(|d| contexts.evaluate(&d.metadata.visible_when))
+    }
 
     pub fn invoke(
         &self,
@@ -283,15 +373,27 @@ impl<A> CommandRegistry<A> {
         invocation: CommandInvocation,
         cx: &mut CommandContext,
     ) -> Result<Value, CommandError> {
-        let entry = self.entries.get(&invocation.id).ok_or_else(|| CommandError::Unknown(invocation.id.clone()))?;
+        let entry = self
+            .entries
+            .get(&invocation.id)
+            .ok_or_else(|| CommandError::Unknown(invocation.id.clone()))?;
         if !contexts.evaluate(&entry.descriptor.metadata.when) {
             return Err(CommandError::Disabled(invocation.id));
         }
         cx.source = invocation.source;
         (entry.handler)(app, invocation.arguments, cx).map_err(|error| match error {
-            HandlerError::InvalidArguments(message) => CommandError::InvalidArguments { command: invocation.id.clone(), message },
-            HandlerError::Handler(message) => CommandError::Handler { command: invocation.id.clone(), message },
-            HandlerError::OutputSerialization(message) => CommandError::OutputSerialization { command: invocation.id, message },
+            HandlerError::InvalidArguments(message) => CommandError::InvalidArguments {
+                command: invocation.id.clone(),
+                message,
+            },
+            HandlerError::Handler(message) => CommandError::Handler {
+                command: invocation.id.clone(),
+                message,
+            },
+            HandlerError::OutputSerialization(message) => CommandError::OutputSerialization {
+                command: invocation.id,
+                message,
+            },
         })
     }
 }

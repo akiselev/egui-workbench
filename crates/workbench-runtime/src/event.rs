@@ -4,7 +4,10 @@ use std::{
     any::{Any, TypeId, type_name},
     collections::{HashMap, VecDeque},
     fmt,
-    sync::{Arc, atomic::{AtomicU64, Ordering}},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 use tokio::sync::broadcast;
 
@@ -47,7 +50,9 @@ struct EventHubInner {
 }
 
 impl Default for EventHub {
-    fn default() -> Self { Self::new(256) }
+    fn default() -> Self {
+        Self::new(256)
+    }
 }
 
 impl fmt::Debug for EventHub {
@@ -79,7 +84,12 @@ impl EventHub {
         let sequence = self.inner.sequence.fetch_add(1, Ordering::Relaxed) + 1;
         let type_id = TypeId::of::<E>();
         let payload: Arc<dyn Any + Send + Sync> = Arc::new(event.clone());
-        self.inner.queue.lock().push_back(EventEnvelope { sequence, type_id, type_name: type_name::<E>(), payload });
+        self.inner.queue.lock().push_back(EventEnvelope {
+            sequence,
+            type_id,
+            type_name: type_name::<E>(),
+            payload,
+        });
         if let Some(sender) = self.topic_sender::<E>(false) {
             let _ = sender.send(event);
         }
@@ -90,15 +100,23 @@ impl EventHub {
     where
         E: Clone + Send + Sync + 'static,
     {
-        self.topic_sender::<E>(true).expect("topic must exist").subscribe()
+        self.topic_sender::<E>(true)
+            .expect("topic must exist")
+            .subscribe()
     }
 
     #[must_use]
-    pub fn queued_len(&self) -> usize { self.inner.queue.lock().len() }
+    pub fn queued_len(&self) -> usize {
+        self.inner.queue.lock().len()
+    }
 
-    pub fn clear_queued(&self) { self.inner.queue.lock().clear(); }
+    pub fn clear_queued(&self) {
+        self.inner.queue.lock().clear();
+    }
 
-    fn pop(&self) -> Option<EventEnvelope> { self.inner.queue.lock().pop_front() }
+    fn pop(&self) -> Option<EventEnvelope> {
+        self.inner.queue.lock().pop_front()
+    }
 
     fn topic_sender<E>(&self, create: bool) -> Option<Arc<broadcast::Sender<E>>>
     where
@@ -108,7 +126,9 @@ impl EventHub {
         if let Some(topic) = self.inner.topics.read().get(&type_id).cloned() {
             return Arc::downcast::<broadcast::Sender<E>>(topic).ok();
         }
-        if !create { return None; }
+        if !create {
+            return None;
+        }
         let mut topics = self.inner.topics.write();
         if let Some(topic) = topics.get(&type_id).cloned() {
             return Arc::downcast::<broadcast::Sender<E>>(topic).ok();
@@ -131,12 +151,23 @@ pub struct EventContext {
 impl EventContext {
     #[must_use]
     pub fn new(services: ServiceRegistry) -> Self {
-        Self { services, follow_up_commands: Vec::new(), effects: Vec::new(), notifications: Vec::new() }
+        Self {
+            services,
+            follow_up_commands: Vec::new(),
+            effects: Vec::new(),
+            notifications: Vec::new(),
+        }
     }
 
-    pub fn dispatch(&mut self, command: CommandInvocation) { self.follow_up_commands.push(command); }
-    pub fn effect(&mut self, effect: WorkbenchEffect) { self.effects.push(effect); }
-    pub fn notify(&mut self, notification: Notification) { self.notifications.push(notification); }
+    pub fn dispatch(&mut self, command: CommandInvocation) {
+        self.follow_up_commands.push(command);
+    }
+    pub fn effect(&mut self, effect: WorkbenchEffect) {
+        self.effects.push(effect);
+    }
+    pub fn notify(&mut self, notification: Notification) {
+        self.notifications.push(notification);
+    }
 }
 
 type ErasedEventHandler<A> = Arc<dyn Fn(&mut A, &EventEnvelope, &mut EventContext) + Send + Sync>;
@@ -147,7 +178,12 @@ pub struct EventRegistry<A> {
 }
 
 impl<A> Default for EventRegistry<A> {
-    fn default() -> Self { Self { handlers: HashMap::new(), descriptors: HashMap::new() } }
+    fn default() -> Self {
+        Self {
+            handlers: HashMap::new(),
+            descriptors: HashMap::new(),
+        }
+    }
 }
 
 impl<A> EventRegistry<A> {
@@ -158,11 +194,14 @@ impl<A> EventRegistry<A> {
     {
         let type_id = TypeId::of::<E>();
         self.descriptors.insert(type_id, type_name::<E>());
-        self.handlers.entry(type_id).or_default().push(Arc::new(move |app, envelope, cx| {
-            if let Some(event) = envelope.payload.downcast_ref::<E>() {
-                handler(app, event, cx);
-            }
-        }));
+        self.handlers
+            .entry(type_id)
+            .or_default()
+            .push(Arc::new(move |app, envelope, cx| {
+                if let Some(event) = envelope.payload.downcast_ref::<E>() {
+                    handler(app, event, cx);
+                }
+            }));
     }
 
     #[must_use]
@@ -201,7 +240,8 @@ impl<A> EventRegistry<A> {
 mod tests {
     use super::*;
 
-    #[derive(Clone, Debug)] struct Changed(u32);
+    #[derive(Clone, Debug)]
+    struct Changed(u32);
 
     #[test]
     fn publication_is_queued_not_reentrant() {
@@ -211,7 +251,10 @@ mod tests {
         hub.publish(Changed(4));
         let mut state = 1;
         assert_eq!(state, 1);
-        assert_eq!(registry.drain(&hub, &mut state, &ServiceRegistry::default(), 10, |_| {}), 1);
+        assert_eq!(
+            registry.drain(&hub, &mut state, &ServiceRegistry::default(), 10, |_| {}),
+            1
+        );
         assert_eq!(state, 5);
     }
 }

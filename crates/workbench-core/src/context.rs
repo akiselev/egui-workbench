@@ -1,6 +1,10 @@
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use std::{collections::HashMap, marker::PhantomData, ops::{BitAnd, BitOr, Not}};
+use std::{
+    collections::HashMap,
+    marker::PhantomData,
+    ops::{BitAnd, BitOr, Not},
+};
 
 #[derive(Clone, Copy, Debug)]
 pub struct ContextKey<T> {
@@ -11,7 +15,10 @@ pub struct ContextKey<T> {
 impl<T> ContextKey<T> {
     #[must_use]
     pub const fn new(name: &'static str) -> Self {
-        Self { name, marker: PhantomData }
+        Self {
+            name,
+            marker: PhantomData,
+        }
     }
 
     #[must_use]
@@ -33,7 +40,10 @@ impl<T> ContextKey<T> {
 impl<T: Serialize> ContextKey<T> {
     #[must_use]
     pub fn eq(self, value: T) -> ContextExpr {
-        ContextExpr::Equals(self.name.to_owned(), serde_json::to_value(value).unwrap_or(Value::Null))
+        ContextExpr::Equals(
+            self.name.to_owned(),
+            serde_json::to_value(value).unwrap_or(Value::Null),
+        )
     }
 
     #[must_use]
@@ -76,9 +86,18 @@ impl BitAnd for ContextExpr {
 
     fn bitand(self, rhs: Self) -> Self::Output {
         match (self, rhs) {
-            (Self::And(mut a), Self::And(b)) => { a.extend(b); Self::And(a) }
-            (Self::And(mut a), b) => { a.push(b); Self::And(a) }
-            (a, Self::And(mut b)) => { b.insert(0, a); Self::And(b) }
+            (Self::And(mut a), Self::And(b)) => {
+                a.extend(b);
+                Self::And(a)
+            }
+            (Self::And(mut a), b) => {
+                a.push(b);
+                Self::And(a)
+            }
+            (a, Self::And(mut b)) => {
+                b.insert(0, a);
+                Self::And(b)
+            }
             (a, b) => Self::And(vec![a, b]),
         }
     }
@@ -89,9 +108,18 @@ impl BitOr for ContextExpr {
 
     fn bitor(self, rhs: Self) -> Self::Output {
         match (self, rhs) {
-            (Self::Or(mut a), Self::Or(b)) => { a.extend(b); Self::Or(a) }
-            (Self::Or(mut a), b) => { a.push(b); Self::Or(a) }
-            (a, Self::Or(mut b)) => { b.insert(0, a); Self::Or(b) }
+            (Self::Or(mut a), Self::Or(b)) => {
+                a.extend(b);
+                Self::Or(a)
+            }
+            (Self::Or(mut a), b) => {
+                a.push(b);
+                Self::Or(a)
+            }
+            (a, Self::Or(mut b)) => {
+                b.insert(0, a);
+                Self::Or(b)
+            }
             (a, b) => Self::Or(vec![a, b]),
         }
     }
@@ -131,7 +159,10 @@ impl ContextStore {
     }
 
     pub fn get<T: DeserializeOwned>(&self, key: ContextKey<T>) -> Option<T> {
-        self.values.get(key.name()).cloned().and_then(|v| serde_json::from_value(v).ok())
+        self.values
+            .get(key.name())
+            .cloned()
+            .and_then(|v| serde_json::from_value(v).ok())
     }
 
     #[must_use]
@@ -165,7 +196,8 @@ pub mod builtin {
     pub const HAS_SELECTION: ContextKey<bool> = ContextKey::new("workbench.hasSelection");
     pub const SELECTION_KIND: ContextKey<String> = ContextKey::new("workbench.selectionKind");
     pub const SAFE_MODE: ContextKey<bool> = ContextKey::new("workbench.safeMode");
-    pub const COMMAND_PALETTE_OPEN: ContextKey<bool> = ContextKey::new("workbench.commandPaletteOpen");
+    pub const COMMAND_PALETTE_OPEN: ContextKey<bool> =
+        ContextKey::new("workbench.commandPaletteOpen");
     pub const TEXT_INPUT_FOCUSED: ContextKey<bool> = ContextKey::new("workbench.textInputFocused");
     pub const BACKGROUND_TASKS: ContextKey<u64> = ContextKey::new("workbench.backgroundTasks");
     pub const DIRTY_DOCUMENTS: ContextKey<u64> = ContextKey::new("workbench.dirtyDocuments");

@@ -22,10 +22,11 @@ pub mod prelude {
     pub use crate::{
         AutosavePolicy, CloseDecision, CloseDisposition, ConflictResolution, DocumentCodec,
         DocumentKind, DocumentManager, DocumentRecord, DocumentState, DocumentUri, EventContext,
-        EventHub, EventRegistry, FileResourceProvider, JsonDocumentCodec, KernelBudgets,
-        ManagedServiceCatalog, ManagedServiceHost, MemoryPersistenceBackend, MemoryResourceProvider, MigrationRegistry, PersistenceBackend, PersistenceError, RepaintSignal,
-        RestartPolicy, RuntimeCommandContextExt, RuntimeHandle, RuntimeKernel, RuntimeKernelConfig,
-        RuntimePhase, ShutdownDocumentDecision, TaskContext, TaskHandle, TaskRuntime, TaskSpec, VersionedStore, FilePersistenceBackend,
-        WorkerContext,
+        EventHub, EventRegistry, FilePersistenceBackend, FileResourceProvider, JsonDocumentCodec,
+        KernelBudgets, ManagedServiceCatalog, ManagedServiceHost, MemoryPersistenceBackend,
+        MemoryResourceProvider, MigrationRegistry, PersistenceBackend, PersistenceError,
+        RepaintSignal, RestartPolicy, RuntimeCommandContextExt, RuntimeHandle, RuntimeKernel,
+        RuntimeKernelConfig, RuntimePhase, ShutdownDocumentDecision, TaskContext, TaskHandle,
+        TaskRuntime, TaskSpec, VersionedStore, WorkerContext,
     };
 }

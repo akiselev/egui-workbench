@@ -38,11 +38,15 @@ pub use task::*;
 
 pub mod prelude {
     pub use crate::{
-        Action, ActionContext, ActionId, ActionInvocation, ActionMetadata, ActionRegistry, Command, CommandContext, CommandExecutionId, CommandInvocation, CommandMetadata, CommandRegistry, CommandSource,
-        ContextExpr, ContextKey, ContextStore, Diagnostic, DiagnosticSeverity, Diagnostics, DocumentId,
-        FnUndoCommand, KeyBinding, Keymap, KeyModifiers, KeySequence, KeyStroke, NavigationHistory, NavigationRequest,
-        Notification, NotificationCenter, NotificationKind, ObjectRef, OutputChannels, PaneRef, WorkbenchEffect, WorkspaceId,
-        DataState, Fresh, Lens, Property, Selection, ServiceDescriptor, ServiceError, ServiceRegistry, ServiceScope, Setting, SettingDescriptor, SettingScope,
-        SettingStore, StateMachine, TaskKind, TaskManager, TaskReporter, TaskScope, TaskSnapshot, TaskState, UndoManager, UndoScope, UndoStack,
+        Action, ActionContext, ActionId, ActionInvocation, ActionMetadata, ActionRegistry, Command,
+        CommandContext, CommandExecutionId, CommandInvocation, CommandMetadata, CommandRegistry,
+        CommandSource, ContextExpr, ContextKey, ContextStore, DataState, Diagnostic,
+        DiagnosticSeverity, Diagnostics, DocumentId, FnUndoCommand, Fresh, KeyBinding,
+        KeyModifiers, KeySequence, KeyStroke, Keymap, Lens, NavigationHistory, NavigationRequest,
+        Notification, NotificationCenter, NotificationKind, ObjectRef, OutputChannels, PaneRef,
+        Property, Selection, ServiceDescriptor, ServiceError, ServiceRegistry, ServiceScope,
+        Setting, SettingDescriptor, SettingScope, SettingStore, StateMachine, TaskKind,
+        TaskManager, TaskReporter, TaskScope, TaskSnapshot, TaskState, UndoManager, UndoScope,
+        UndoStack, WorkbenchEffect, WorkspaceId,
     };
 }

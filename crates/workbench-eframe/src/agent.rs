@@ -1,5 +1,9 @@
-use egui_workbench_core::{ContextStore, ObjectRef, PaneKind, PaneRef, ServiceDescriptor, TaskSnapshot};
-use egui_workbench_runtime::{CommandExecutionSnapshot, DocumentRecord, ManagedServiceSnapshot, RuntimePhase};
+use egui_workbench_core::{
+    ContextStore, ObjectRef, PaneKind, PaneRef, ServiceDescriptor, TaskSnapshot,
+};
+use egui_workbench_runtime::{
+    CommandExecutionSnapshot, DocumentRecord, ManagedServiceSnapshot, RuntimePhase,
+};
 use serde::Serialize;
 use std::sync::{Arc, RwLock};
 
@@ -19,9 +23,16 @@ pub struct AgentActionInfo {
 }
 
 #[derive(Clone, Debug, Serialize)]
-pub struct AgentPaneKindInfo { pub kind: PaneKind, pub title: String, pub singleton: bool }
+pub struct AgentPaneKindInfo {
+    pub kind: PaneKind,
+    pub title: String,
+    pub singleton: bool,
+}
 #[derive(Clone, Debug, Serialize)]
-pub struct AgentPaneInfo { pub reference: PaneRef, pub title: String }
+pub struct AgentPaneInfo {
+    pub reference: PaneRef,
+    pub title: String,
+}
 
 #[derive(Clone, Debug, Serialize)]
 pub struct AgentSnapshot {
@@ -42,28 +53,48 @@ pub struct AgentSnapshot {
 impl Default for AgentSnapshot {
     fn default() -> Self {
         Self {
-            actions: Vec::new(), pane_kinds: Vec::new(), panes: Vec::new(), selection: None,
-            tasks: Vec::new(), services: Vec::new(), managed_services: Vec::new(), documents: Vec::new(), event_types: Vec::new(),
-            command_executions: Vec::new(), runtime_phase: RuntimePhase::Bootstrapping, context: Vec::new(),
+            actions: Vec::new(),
+            pane_kinds: Vec::new(),
+            panes: Vec::new(),
+            selection: None,
+            tasks: Vec::new(),
+            services: Vec::new(),
+            managed_services: Vec::new(),
+            documents: Vec::new(),
+            event_types: Vec::new(),
+            command_executions: Vec::new(),
+            runtime_phase: RuntimePhase::Bootstrapping,
+            context: Vec::new(),
         }
     }
 }
 
 impl AgentSnapshot {
     pub(crate) fn context_values(contexts: &ContextStore) -> Vec<(String, serde_json::Value)> {
-        contexts.iter().map(|(key, value)| (key.to_owned(), value.clone())).collect()
+        contexts
+            .iter()
+            .map(|(key, value)| (key.to_owned(), value.clone()))
+            .collect()
     }
 }
 
 /// Live semantic inspection service published by the Workbench runtime.
 #[derive(Clone, Default)]
-pub struct AgentInspector { snapshot: Arc<RwLock<AgentSnapshot>> }
+pub struct AgentInspector {
+    snapshot: Arc<RwLock<AgentSnapshot>>,
+}
 impl AgentInspector {
     #[must_use]
     pub fn snapshot(&self) -> AgentSnapshot {
-        match self.snapshot.read() { Ok(snapshot) => snapshot.clone(), Err(poisoned) => poisoned.into_inner().clone() }
+        match self.snapshot.read() {
+            Ok(snapshot) => snapshot.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
     }
     pub(crate) fn publish(&self, snapshot: AgentSnapshot) {
-        match self.snapshot.write() { Ok(mut current) => *current = snapshot, Err(poisoned) => *poisoned.into_inner() = snapshot }
+        match self.snapshot.write() {
+            Ok(mut current) => *current = snapshot,
+            Err(poisoned) => *poisoned.into_inner() = snapshot,
+        }
     }
 }

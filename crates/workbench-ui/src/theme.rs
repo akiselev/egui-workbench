@@ -3,7 +3,12 @@ use egui_workbench_core::ThemeId;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ThemeKind { Dark, Light, HighContrastDark, HighContrastLight }
+pub enum ThemeKind {
+    Dark,
+    Light,
+    HighContrastDark,
+    HighContrastLight,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ThemeTokens {
@@ -191,21 +196,41 @@ impl Default for ThemeCatalog {
             Theme::high_contrast_dark(),
             Theme::high_contrast_light(),
         ];
-        Self { active: themes[0].id.clone(), themes }
+        Self {
+            active: themes[0].id.clone(),
+            themes,
+        }
     }
 }
 
 impl ThemeCatalog {
     pub fn add(&mut self, theme: Theme) {
-        if let Some(existing) = self.themes.iter_mut().find(|t| t.id == theme.id) { *existing = theme; }
-        else { self.themes.push(theme); }
+        if let Some(existing) = self.themes.iter_mut().find(|t| t.id == theme.id) {
+            *existing = theme;
+        } else {
+            self.themes.push(theme);
+        }
     }
     pub fn select(&mut self, id: &ThemeId) -> bool {
-        if self.themes.iter().any(|theme| &theme.id == id) { self.active = id.clone(); true } else { false }
+        if self.themes.iter().any(|theme| &theme.id == id) {
+            self.active = id.clone();
+            true
+        } else {
+            false
+        }
     }
     #[must_use]
-    pub fn active(&self) -> &Theme { self.themes.iter().find(|t| t.id == self.active).unwrap_or(&self.themes[0]) }
+    pub fn active(&self) -> &Theme {
+        self.themes
+            .iter()
+            .find(|t| t.id == self.active)
+            .unwrap_or(&self.themes[0])
+    }
     #[must_use]
-    pub fn active_id(&self) -> &ThemeId { &self.active }
-    pub fn iter(&self) -> impl Iterator<Item = &Theme> { self.themes.iter() }
+    pub fn active_id(&self) -> &ThemeId {
+        &self.active
+    }
+    pub fn iter(&self) -> impl Iterator<Item = &Theme> {
+        self.themes.iter()
+    }
 }

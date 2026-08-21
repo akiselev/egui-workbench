@@ -21,7 +21,10 @@ pub struct KeyStroke {
 impl KeyStroke {
     #[must_use]
     pub fn new(key: impl Into<String>) -> Self {
-        Self { key: key.into(), modifiers: KeyModifiers::default() }
+        Self {
+            key: key.into(),
+            modifiers: KeyModifiers::default(),
+        }
     }
 
     #[must_use]
@@ -58,25 +61,34 @@ impl KeyStroke {
     /// Ctrl/Cmd bindings may still target the physical modifier.
     #[must_use]
     pub fn matches_input(&self, input: &Self) -> bool {
-        if self.key != input.key || self.modifiers.alt != input.modifiers.alt || self.modifiers.shift != input.modifiers.shift {
+        if self.key != input.key
+            || self.modifiers.alt != input.modifiers.alt
+            || self.modifiers.shift != input.modifiers.shift
+        {
             return false;
         }
 
         let explicit_raw = self.modifiers.control || self.modifiers.command;
         if self.modifiers.primary {
-            if !input.modifiers.primary { return false; }
+            if !input.modifiers.primary {
+                return false;
+            }
         } else if !explicit_raw && input.modifiers.primary {
             return false;
         }
 
         if self.modifiers.control {
-            if !input.modifiers.control { return false; }
+            if !input.modifiers.control {
+                return false;
+            }
         } else if !self.modifiers.primary && input.modifiers.control {
             return false;
         }
 
         if self.modifiers.command {
-            if !input.modifiers.command { return false; }
+            if !input.modifiers.command {
+                return false;
+            }
         } else if !self.modifiers.primary && input.modifiers.command {
             return false;
         }
@@ -110,14 +122,23 @@ impl KeyStroke {
     }
 }
 
-
 impl fmt::Display for KeyStroke {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.modifiers.primary { f.write_str("Primary+")?; }
-        if self.modifiers.control { f.write_str("Ctrl+")?; }
-        if self.modifiers.alt { f.write_str("Alt+")?; }
-        if self.modifiers.shift { f.write_str("Shift+")?; }
-        if self.modifiers.command { f.write_str("Cmd+")?; }
+        if self.modifiers.primary {
+            f.write_str("Primary+")?;
+        }
+        if self.modifiers.control {
+            f.write_str("Ctrl+")?;
+        }
+        if self.modifiers.alt {
+            f.write_str("Alt+")?;
+        }
+        if self.modifiers.shift {
+            f.write_str("Shift+")?;
+        }
+        if self.modifiers.command {
+            f.write_str("Cmd+")?;
+        }
         f.write_str(&self.key)
     }
 }
@@ -145,22 +166,34 @@ impl KeySequence {
     #[must_use]
     pub fn matches_input(&self, input: &Self) -> bool {
         self.0.len() == input.0.len()
-            && self.0.iter().zip(&input.0).all(|(binding, event)| binding.matches_input(event))
+            && self
+                .0
+                .iter()
+                .zip(&input.0)
+                .all(|(binding, event)| binding.matches_input(event))
     }
 
     #[must_use]
     pub fn starts_with_input(&self, input: &[KeyStroke]) -> bool {
         self.0.len() >= input.len()
-            && self.0.iter().zip(input).all(|(binding, event)| binding.matches_input(event))
+            && self
+                .0
+                .iter()
+                .zip(input)
+                .all(|(binding, event)| binding.matches_input(event))
     }
 
     /// True when both sequences can match the same physical input on at least
     /// one supported primary-modifier convention (Ctrl-primary or Cmd-primary).
     #[must_use]
     pub fn potentially_overlaps(&self, other: &Self) -> bool {
-        if self.0.len() != other.0.len() { return false; }
+        if self.0.len() != other.0.len() {
+            return false;
+        }
         [false, true].into_iter().any(|primary_is_command| {
-            self.0.iter().zip(&other.0)
+            self.0
+                .iter()
+                .zip(&other.0)
                 .all(|(left, right)| left.overlaps_on_platform(right, primary_is_command))
         })
     }
@@ -169,7 +202,9 @@ impl KeySequence {
 impl fmt::Display for KeySequence {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for (index, stroke) in self.0.iter().enumerate() {
-            if index > 0 { f.write_str(" ")?; }
+            if index > 0 {
+                f.write_str(" ")?;
+            }
             write!(f, "{stroke}")?;
         }
         Ok(())
@@ -188,7 +223,9 @@ impl FromStr for KeySequence {
         for chord in value.split_whitespace() {
             let mut stroke = KeyStroke::new("");
             let parts: Vec<_> = chord.split('+').collect();
-            if parts.is_empty() { return Err(KeyParseError(value.to_owned())); }
+            if parts.is_empty() {
+                return Err(KeyParseError(value.to_owned()));
+            }
             for part in &parts[..parts.len().saturating_sub(1)] {
                 match part.to_ascii_lowercase().as_str() {
                     "primary" | "mod" => stroke.modifiers.primary = true,
@@ -200,10 +237,14 @@ impl FromStr for KeySequence {
                 }
             }
             stroke.key = parts.last().unwrap_or(&"").to_string();
-            if stroke.key.is_empty() { return Err(KeyParseError(value.to_owned())); }
+            if stroke.key.is_empty() {
+                return Err(KeyParseError(value.to_owned()));
+            }
             result.push(stroke);
         }
-        if result.is_empty() { return Err(KeyParseError(value.to_owned())); }
+        if result.is_empty() {
+            return Err(KeyParseError(value.to_owned()));
+        }
         Ok(Self(result))
     }
 }
@@ -219,7 +260,12 @@ pub struct KeyBinding {
 impl KeyBinding {
     #[must_use]
     pub fn new(sequence: KeySequence, action: impl Into<ActionId>) -> Self {
-        Self { sequence, action: action.into(), when: ContextExpr::Always, priority: 0 }
+        Self {
+            sequence,
+            action: action.into(),
+            when: ContextExpr::Always,
+            priority: 0,
+        }
     }
 
     #[must_use]
@@ -246,7 +292,9 @@ impl Keymap {
         self.bindings.sort_by_key(|b| std::cmp::Reverse(b.priority));
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &KeyBinding> { self.bindings.iter() }
+    pub fn iter(&self) -> impl Iterator<Item = &KeyBinding> {
+        self.bindings.iter()
+    }
 
     pub fn remove_action(&mut self, action: &ActionId) {
         self.bindings.retain(|binding| &binding.action != action);
@@ -270,7 +318,10 @@ impl Keymap {
         let mut out = Vec::new();
         for i in 0..self.bindings.len() {
             for j in (i + 1)..self.bindings.len() {
-                if self.bindings[i].sequence.potentially_overlaps(&self.bindings[j].sequence) {
+                if self.bindings[i]
+                    .sequence
+                    .potentially_overlaps(&self.bindings[j].sequence)
+                {
                     out.push((&self.bindings[i], &self.bindings[j]));
                 }
             }

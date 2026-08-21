@@ -10,11 +10,18 @@ pub struct ObjectRef {
 impl ObjectRef {
     #[must_use]
     pub fn new(kind: impl Into<String>, id: impl Into<String>) -> Self {
-        Self { kind: kind.into(), id: id.into(), label: None }
+        Self {
+            kind: kind.into(),
+            id: id.into(),
+            label: None,
+        }
     }
 
     #[must_use]
-    pub fn label(mut self, value: impl Into<String>) -> Self { self.label = Some(value.into()); self }
+    pub fn label(mut self, value: impl Into<String>) -> Self {
+        self.label = Some(value.into());
+        self
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -47,11 +54,19 @@ impl Selection {
     }
 
     #[must_use]
-    pub fn primary(&self) -> Option<&ObjectRef> { self.primary.as_ref() }
+    pub fn primary(&self) -> Option<&ObjectRef> {
+        self.primary.as_ref()
+    }
     #[must_use]
-    pub fn all(&self) -> &[ObjectRef] { &self.all }
+    pub fn all(&self) -> &[ObjectRef] {
+        &self.all
+    }
     #[must_use]
-    pub const fn revision(&self) -> u64 { self.revision }
+    pub const fn revision(&self) -> u64 {
+        self.revision
+    }
     #[must_use]
-    pub fn is_empty(&self) -> bool { self.all.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.all.is_empty()
+    }
 }

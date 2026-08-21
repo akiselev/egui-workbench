@@ -25,21 +25,19 @@ fn context_expressions_compose() {
 #[test]
 fn typed_actions_round_trip_through_erased_registry() {
     let mut registry = ActionRegistry::<App>::default();
-    registry.register(
-        ADD,
-        ActionMetadata::new("Add"),
-        |app, amount, _cx| {
-            app.value += amount;
-            Ok(())
-        },
-    );
+    registry.register(ADD, ActionMetadata::new("Add"), |app, amount, _cx| {
+        app.value += amount;
+        Ok(())
+    });
 
     let contexts = ContextStore::default();
     let mut app = App::default();
     let mut cx = ActionContext::default();
     let invocation = ActionInvocation::new(ADD, 7).from_source(ActionSource::Agent);
 
-    registry.invoke(&mut app, &contexts, invocation, &mut cx).unwrap();
+    registry
+        .invoke(&mut app, &contexts, invocation, &mut cx)
+        .unwrap();
     assert_eq!(app.value, 7);
 }
 
@@ -83,7 +81,6 @@ fn property_revision_changes_on_mutation() {
     assert!(value.revision() > revision);
 }
 
-
 #[test]
 fn invalid_action_arguments_are_classified_separately_from_handler_failures() {
     let mut registry = ActionRegistry::<App>::default();
@@ -91,9 +88,17 @@ fn invalid_action_arguments_are_classified_separately_from_handler_failures() {
     let invocation = ActionInvocation::raw(ADD.id(), serde_json::json!("not a number"))
         .from_source(ActionSource::Agent);
     let error = registry
-        .invoke(&mut App::default(), &ContextStore::default(), invocation, &mut ActionContext::default())
+        .invoke(
+            &mut App::default(),
+            &ContextStore::default(),
+            invocation,
+            &mut ActionContext::default(),
+        )
         .unwrap_err();
-    assert!(matches!(error, egui_workbench_core::ActionError::InvalidArguments { .. }));
+    assert!(matches!(
+        error,
+        egui_workbench_core::ActionError::InvalidArguments { .. }
+    ));
 }
 
 #[test]
@@ -106,7 +111,9 @@ fn action_handlers_receive_invocation_source_and_services() {
     let mut registry = ActionRegistry::<App>::default();
     registry.register(ADD, ActionMetadata::new("Add"), |app, amount, cx| {
         assert_eq!(cx.source, ActionSource::Agent);
-        let multiplier = cx.service::<Multiplier>().map_err(|error| error.to_string())?;
+        let multiplier = cx
+            .service::<Multiplier>()
+            .map_err(|error| error.to_string())?;
         app.value += amount * multiplier.0;
         Ok(())
     });
@@ -127,7 +134,11 @@ fn action_handlers_receive_invocation_source_and_services() {
 fn failed_undo_stays_available_for_retry() {
     use egui_workbench_core::FnUndoCommand;
     let mut stack = UndoStack::default();
-    stack.push(FnUndoCommand::new("unstable", |_app: &mut App| Err("blocked".into()), |_app| Ok(())));
+    stack.push(FnUndoCommand::new(
+        "unstable",
+        |_app: &mut App| Err("blocked".into()),
+        |_app| Ok(()),
+    ));
     assert_eq!(stack.undo_title(), Some("unstable"));
     assert_eq!(stack.undo(&mut App::default()).unwrap_err(), "blocked");
     assert_eq!(stack.undo_title(), Some("unstable"));
@@ -152,11 +163,19 @@ fn logical_primary_and_physical_modifiers_match_input_without_alias_collisions()
 
     let windows_ctrl = KeyStroke {
         key: "K".into(),
-        modifiers: KeyModifiers { primary: true, control: true, ..KeyModifiers::default() },
+        modifiers: KeyModifiers {
+            primary: true,
+            control: true,
+            ..KeyModifiers::default()
+        },
     };
     let mac_command = KeyStroke {
         key: "K".into(),
-        modifiers: KeyModifiers { primary: true, command: true, ..KeyModifiers::default() },
+        modifiers: KeyModifiers {
+            primary: true,
+            command: true,
+            ..KeyModifiers::default()
+        },
     };
 
     assert!(primary_binding.matches_input(&windows_ctrl));
@@ -189,7 +208,13 @@ fn task_terminal_state_cannot_be_overwritten_by_late_completion() {
 #[test]
 fn keymap_conflicts_include_primary_aliases() {
     let mut keymap = Keymap::default();
-    keymap.add(KeyBinding::new(KeySequence::single(KeyStroke::new("K").primary()), "a"));
-    keymap.add(KeyBinding::new(KeySequence::single(KeyStroke::new("K").ctrl()), "b"));
+    keymap.add(KeyBinding::new(
+        KeySequence::single(KeyStroke::new("K").primary()),
+        "a",
+    ));
+    keymap.add(KeyBinding::new(
+        KeySequence::single(KeyStroke::new("K").ctrl()),
+        "b",
+    ));
     assert_eq!(keymap.conflicts().len(), 1);
 }

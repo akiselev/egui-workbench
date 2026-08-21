@@ -14,7 +14,9 @@ pub trait Application: Sized + 'static {
     /// registered but before managed services start. The application service
     /// scope remains writable during this bootstrap hook, preserving 0.2 service
     /// registration semantics; it is sealed immediately before the first frame.
-    fn initialize_runtime(&mut self, runtime: &RuntimeHandle) { self.initialize(&runtime.services); }
+    fn initialize_runtime(&mut self, runtime: &RuntimeHandle) {
+        self.initialize(&runtime.services);
+    }
 
     /// Non-rendering domain logic. All command/event delivery also happens in
     /// `eframe::App::logic`, never from rendered pane callbacks.

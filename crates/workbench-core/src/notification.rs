@@ -4,11 +4,18 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum NotificationKind { Info, Success, Warning, Error }
+pub enum NotificationKind {
+    Info,
+    Success,
+    Warning,
+    Error,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct NotificationAction {
@@ -32,7 +39,11 @@ pub struct Notification {
 
 impl Notification {
     #[must_use]
-    pub fn new(kind: NotificationKind, title: impl Into<String>, message: impl Into<String>) -> Self {
+    pub fn new(
+        kind: NotificationKind,
+        title: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
         Self {
             id: NotificationId::new(Uuid::new_v4().to_string()),
             kind,
@@ -46,7 +57,10 @@ impl Notification {
     }
 
     #[must_use]
-    pub fn persistent(mut self, value: bool) -> Self { self.persistent = value; self }
+    pub fn persistent(mut self, value: bool) -> Self {
+        self.persistent = value;
+        self
+    }
     #[must_use]
     pub fn action(mut self, title: impl Into<String>, action_id: impl Into<ActionId>) -> Self {
         self.actions.push(NotificationAction {
@@ -59,7 +73,12 @@ impl Notification {
 
     /// Attach a typed semantic action to this notification.
     #[must_use]
-    pub fn typed_action<T: Serialize>(mut self, title: impl Into<String>, action: Action<T>, args: T) -> Self {
+    pub fn typed_action<T: Serialize>(
+        mut self,
+        title: impl Into<String>,
+        action: Action<T>,
+        args: T,
+    ) -> Self {
         let invocation = ActionInvocation::new(action, args).from_source(ActionSource::Button);
         self.actions.push(NotificationAction {
             title: title.into(),
@@ -82,11 +101,21 @@ impl NotificationCenter {
         id
     }
     pub fn dismiss(&mut self, id: &NotificationId) {
-        if let Some(item) = self.notifications.iter_mut().find(|n| &n.id == id) { item.dismissed = true; }
+        if let Some(item) = self.notifications.iter_mut().find(|n| &n.id == id) {
+            item.dismissed = true;
+        }
     }
-    pub fn clear_dismissed(&mut self) { self.notifications.retain(|n| !n.dismissed); }
-    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Notification> { self.notifications.iter() }
-    pub fn active(&self) -> impl Iterator<Item = &Notification> { self.notifications.iter().filter(|n| !n.dismissed) }
+    pub fn clear_dismissed(&mut self) {
+        self.notifications.retain(|n| !n.dismissed);
+    }
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Notification> {
+        self.notifications.iter()
+    }
+    pub fn active(&self) -> impl Iterator<Item = &Notification> {
+        self.notifications.iter().filter(|n| !n.dismissed)
+    }
     #[must_use]
-    pub fn unread_count(&self) -> usize { self.notifications.iter().filter(|n| !n.dismissed).count() }
+    pub fn unread_count(&self) -> usize {
+        self.notifications.iter().filter(|n| !n.dismissed).count()
+    }
 }

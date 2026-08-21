@@ -13,11 +13,16 @@ pub struct Setting<T> {
 impl<T> Setting<T> {
     #[must_use]
     pub const fn new(key: &'static str) -> Self {
-        Self { key, marker: PhantomData }
+        Self {
+            key,
+            marker: PhantomData,
+        }
     }
 
     #[must_use]
-    pub const fn key(self) -> &'static str { self.key }
+    pub const fn key(self) -> &'static str {
+        self.key
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,11 +57,20 @@ impl SettingDescriptor {
     }
 
     #[must_use]
-    pub fn description(mut self, value: impl Into<String>) -> Self { self.description = value.into(); self }
+    pub fn description(mut self, value: impl Into<String>) -> Self {
+        self.description = value.into();
+        self
+    }
     #[must_use]
-    pub fn category(mut self, value: impl Into<String>) -> Self { self.category = value.into(); self }
+    pub fn category(mut self, value: impl Into<String>) -> Self {
+        self.category = value.into();
+        self
+    }
     #[must_use]
-    pub fn scope(mut self, value: SettingScope) -> Self { self.scope = value; self }
+    pub fn scope(mut self, value: SettingScope) -> Self {
+        self.scope = value;
+        self
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -78,14 +92,24 @@ impl SettingStore {
             .and_then(|value| serde_json::from_value(value).ok())
     }
 
-    pub fn get_or<T: DeserializeOwned>(&self, setting: Setting<T>, fallback: impl FnOnce() -> T) -> T {
+    pub fn get_or<T: DeserializeOwned>(
+        &self,
+        setting: Setting<T>,
+        fallback: impl FnOnce() -> T,
+    ) -> T {
         self.get(setting).unwrap_or_else(fallback)
     }
 
-    pub fn set_value(&mut self, id: impl Into<SettingId>, value: Value) { self.values.insert(id.into(), value); }
+    pub fn set_value(&mut self, id: impl Into<SettingId>, value: Value) {
+        self.values.insert(id.into(), value);
+    }
     #[must_use]
-    pub fn value(&self, id: &SettingId) -> Option<&Value> { self.values.get(id) }
-    pub fn iter(&self) -> impl Iterator<Item = (&SettingId, &Value)> { self.values.iter() }
+    pub fn value(&self, id: &SettingId) -> Option<&Value> {
+        self.values.get(id)
+    }
+    pub fn iter(&self) -> impl Iterator<Item = (&SettingId, &Value)> {
+        self.values.iter()
+    }
     pub fn retain(&mut self, mut predicate: impl FnMut(&SettingId, &Value) -> bool) {
         self.values.retain(|id, value| predicate(id, value));
     }
