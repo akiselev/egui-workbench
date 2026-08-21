@@ -1,0 +1,16 @@
+[package]
+name = "egui-workbench-ui"
+description = "Design system and reusable widgets for egui-workbench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+egui.workspace = true
+egui-workbench-core = { path = "../workbench-core" }
+nucleo-matcher.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

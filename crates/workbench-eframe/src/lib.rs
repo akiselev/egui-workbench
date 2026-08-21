@@ -1,0 +1,45 @@
+//! An opinionated, batteries-included desktop workbench built on eframe + egui.
+//!
+//! The default [`Preset::VsCode`] shell includes a command center, activity bar,
+//! primary sidebar, egui_dock editor area, inspector, bottom panel and status bar.
+
+mod agent;
+mod application;
+mod builder;
+mod builtins;
+mod pane;
+mod runtime;
+mod shell;
+
+pub use agent::*;
+pub use application::*;
+pub use builder::*;
+pub use builtins::*;
+pub use pane::*;
+pub use runtime::{TaskSpawner, Workbench, WorkbenchError};
+
+pub use eframe;
+pub use egui;
+pub use egui_dock;
+pub use egui_workbench_core as core;
+pub use egui_workbench_runtime as runtime;
+pub use egui_workbench_ui as ui;
+
+#[cfg(feature = "data-grid")]
+pub use egui_table;
+#[cfg(feature = "plots")]
+pub use egui_plot;
+
+pub mod prelude {
+    pub use crate::{
+        ActivityRegistration, AgentInspector, AgentSnapshot, Application, BottomPanel, CommandContribution, CommandRegistration, ContextMenuDefinition, ContextMenuRegistration, EventRegistration, Feature,
+        Inspector, LogicContext, MenuDefinition, MenuRegistration, Pane, PaneContext, PaneRegistration, PanelRegistration, Preset,
+        Sidebar, StatusSide, ToolbarDefinition, ToolbarRegistration,
+        DocumentView, TaskSpawner, TaskView, UiContext, Workbench, WorkbenchBuilder,
+    };
+    pub use egui_workbench_core::prelude::*;
+    pub use egui_workbench_runtime::prelude::*;
+    pub use egui_workbench_core::{builtin as context, keys};
+    pub use egui_workbench_ui::prelude::*;
+    pub use crate::egui;
+}

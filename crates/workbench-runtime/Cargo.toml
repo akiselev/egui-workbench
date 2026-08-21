@@ -1,0 +1,21 @@
+[package]
+name = "egui-workbench-runtime"
+description = "UI-agnostic runtime kernel for egui-workbench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+futures-util.workspace = true
+egui-workbench-core = { path = "../workbench-core" }
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

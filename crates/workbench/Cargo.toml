@@ -1,0 +1,23 @@
+[package]
+name = "egui-workbench"
+description = "A batteries-included, agent-native VS Code-style desktop application framework for egui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["agent-inspection", "data-grid", "plots"]
+agent-inspection = ["egui-workbench-eframe/agent-inspection"]
+data-grid = ["egui-workbench-eframe/data-grid"]
+plots = ["egui-workbench-eframe/plots"]
+
+[dependencies]
+egui-workbench-core = { path = "../workbench-core" }
+egui-workbench-ui = { path = "../workbench-ui" }
+egui-workbench-runtime = { path = "../workbench-runtime" }
+egui-workbench-testing = { path = "../workbench-testing" }
+egui-workbench-eframe = { path = "../workbench-eframe", default-features = false }
+
+[lints]
+workspace = true

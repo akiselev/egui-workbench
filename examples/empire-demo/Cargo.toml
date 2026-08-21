@@ -1,0 +1,12 @@
+[package]
+name = "empire-demo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+egui-workbench = { path = "../../crates/workbench" }
+
+[lints]
+workspace = true

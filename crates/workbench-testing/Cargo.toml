@@ -1,0 +1,16 @@
+[package]
+name = "egui-workbench-testing"
+description = "Headless semantic test harness for egui-workbench applications"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+egui-workbench-core = { path = "../workbench-core" }
+egui-workbench-runtime = { path = "../workbench-runtime" }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
