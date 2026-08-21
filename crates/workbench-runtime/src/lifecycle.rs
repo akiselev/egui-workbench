@@ -215,7 +215,7 @@ impl ManagedServiceHost {
     /// # Errors
     ///
     /// Returns an error for invalid dependency graphs, missing dependencies, or failed hooks.
-    pub fn start_all(&mut self, cx: LifecycleContext) -> Result<(), LifecycleError> {
+    pub fn start_all(&mut self, cx: &LifecycleContext) -> Result<(), LifecycleError> {
         let order = topo_order(&self.catalog.entries)?;
         for index in order {
             let (type_id, service_name, dependencies, start, health) = {
@@ -235,7 +235,7 @@ impl ManagedServiceHost {
                         ServiceLifecycleState::Failed,
                         Some(format!("missing dependency {dependency_name}")),
                     );
-                    self.rollback(&cx);
+                    self.rollback(cx);
                     return Err(LifecycleError::MissingDependency {
                         service: service_name,
                         dependency: dependency_name,
@@ -251,7 +251,7 @@ impl ManagedServiceHost {
                     ServiceLifecycleState::Failed,
                     Some(message.clone()),
                 );
-                self.rollback(&cx);
+                self.rollback(cx);
                 return Err(LifecycleError::Hook {
                     service: service_name,
                     phase: "start",
@@ -266,7 +266,7 @@ impl ManagedServiceHost {
                     ServiceLifecycleState::Failed,
                     Some(message.clone()),
                 );
-                self.rollback(&cx);
+                self.rollback(cx);
                 return Err(LifecycleError::Hook {
                     service: service_name,
                     phase: "health",
@@ -279,7 +279,7 @@ impl ManagedServiceHost {
         Ok(())
     }
 
-    pub fn stop_all(&mut self, cx: LifecycleContext) -> Vec<LifecycleError> {
+    pub fn stop_all(&mut self, cx: &LifecycleContext) -> Vec<LifecycleError> {
         let mut errors = Vec::new();
         while let Some(index) = self.started_order.pop() {
             let entry = &self.catalog.entries[index];
@@ -322,7 +322,7 @@ impl ManagedServiceHost {
     }
 
     fn rollback(&mut self, cx: &LifecycleContext) {
-        let _ = self.stop_all(cx.clone());
+        let _ = self.stop_all(cx);
     }
 
     fn set_state(&self, id: TypeId, state: ServiceLifecycleState, error: Option<String>) {
@@ -463,9 +463,9 @@ mod tests {
             });
         let cx = context(services);
         let mut host = ManagedServiceHost::new(catalog);
-        host.start_all(cx.clone()).unwrap();
+        host.start_all(&cx).unwrap();
         assert_eq!(&*order.lock().unwrap(), &["db:start", "index:start"]);
-        assert!(host.stop_all(cx).is_empty());
+        assert!(host.stop_all(&cx).is_empty());
         assert_eq!(
             &*order.lock().unwrap(),
             &["db:start", "index:start", "index:stop", "db:stop"]
@@ -488,7 +488,7 @@ mod tests {
             });
         let mut host = ManagedServiceHost::new(catalog);
         assert!(matches!(
-            host.start_all(context(services)),
+            host.start_all(&context(services)),
             Err(LifecycleError::MissingDependency { .. })
         ));
         assert!(!called.load(Ordering::SeqCst));

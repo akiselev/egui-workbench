@@ -4,6 +4,9 @@ use std::{fmt, str::FromStr};
 use thiserror::Error;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+// Keyboard modifiers are independent domain flags; a bitset would obscure the
+// serialized API without reducing the logical state represented here.
+#[allow(clippy::struct_excessive_bools)]
 pub struct KeyModifiers {
     pub primary: bool,
     pub control: bool,

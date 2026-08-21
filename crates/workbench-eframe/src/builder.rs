@@ -558,6 +558,9 @@ pub struct MenuRegistration<'a, A> {
     builder: &'a mut WorkbenchBuilder<A>,
     index: usize,
 }
+// These chaining methods mutate the underlying builder immediately, so ignoring
+// the returned registration does not discard the contribution.
+#[allow(clippy::must_use_candidate, clippy::return_self_not_must_use)]
 impl<A> MenuRegistration<'_, A> {
     pub fn priority(self, value: i32) -> Self {
         self.builder.blueprint.menus[self.index].priority = value;
@@ -589,6 +592,8 @@ pub struct ToolbarRegistration<'a, A> {
     builder: &'a mut WorkbenchBuilder<A>,
     index: usize,
 }
+// See `MenuRegistration`: the returned value is only a chaining convenience.
+#[allow(clippy::must_use_candidate, clippy::return_self_not_must_use)]
 impl<A> ToolbarRegistration<'_, A> {
     pub fn priority(self, value: i32) -> Self {
         self.builder.blueprint.toolbars[self.index].priority = value;
@@ -620,6 +625,8 @@ pub struct ContextMenuRegistration<'a, A> {
     builder: &'a mut WorkbenchBuilder<A>,
     index: usize,
 }
+// Contributions take effect immediately; no terminal builder value is required.
+#[allow(clippy::must_use_candidate, clippy::return_self_not_must_use)]
 impl<A> ContextMenuRegistration<'_, A> {
     pub fn command<Args: Serialize, Output>(
         self,
@@ -646,6 +653,8 @@ impl<A> ContextMenuRegistration<'_, A> {
 pub struct PaneRegistration<'a, A> {
     definition: &'a mut PaneDefinition<A>,
 }
+// Pane metadata is updated immediately; `Self` exists only for fluent chaining.
+#[allow(clippy::must_use_candidate, clippy::return_self_not_must_use)]
 impl<A> PaneRegistration<'_, A> {
     pub fn icon(self, value: impl Into<String>) -> Self {
         self.definition.icon = value.into();
@@ -670,6 +679,8 @@ pub struct ActivityRegistration<'a, A> {
     builder: &'a mut WorkbenchBuilder<A>,
     index: usize,
 }
+// Activity metadata is updated immediately; `Self` exists only for fluent chaining.
+#[allow(clippy::must_use_candidate, clippy::return_self_not_must_use)]
 impl<A> ActivityRegistration<'_, A> {
     pub fn icon(self, value: impl Into<String>) -> Self {
         self.builder.blueprint.activities[self.index].icon = value.into();
@@ -687,6 +698,8 @@ impl<A> ActivityRegistration<'_, A> {
 pub struct PanelRegistration<'a, A> {
     definition: &'a mut PanelDefinition<A>,
 }
+// Panel metadata is updated immediately; `Self` exists only for fluent chaining.
+#[allow(clippy::must_use_candidate, clippy::return_self_not_must_use)]
 impl<A> PanelRegistration<'_, A> {
     pub fn icon(self, value: impl Into<String>) -> Self {
         self.definition.icon = value.into();

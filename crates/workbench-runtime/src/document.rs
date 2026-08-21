@@ -897,11 +897,11 @@ impl DocumentManager {
     pub fn save_as(
         &self,
         id: &DocumentId,
-        uri: DocumentUri,
+        uri: &DocumentUri,
         tasks: &TaskRuntime,
         events: &EventHub,
     ) -> Result<(), DocumentError> {
-        self.save_internal(id, Some(&uri), true, tasks, events)
+        self.save_internal(id, Some(uri), true, tasks, events)
     }
 
     fn save_internal(
@@ -1040,7 +1040,7 @@ impl DocumentManager {
     ) -> Result<(), DocumentError> {
         match resolution {
             ConflictResolution::Overwrite => self.save_internal(id, None, true, tasks, events),
-            ConflictResolution::SaveAs(uri) => self.save_as(id, uri, tasks, events),
+            ConflictResolution::SaveAs(uri) => self.save_as(id, &uri, tasks, events),
             ConflictResolution::Reload => self.reload(id, tasks, events),
         }
     }

@@ -8,6 +8,8 @@ use serde::Serialize;
 use std::sync::{Arc, RwLock};
 
 #[derive(Clone, Debug, Serialize)]
+// These booleans expose independent command properties to automation clients.
+#[allow(clippy::struct_excessive_bools)]
 pub struct AgentActionInfo {
     pub id: String,
     pub title: String,

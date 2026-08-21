@@ -92,6 +92,9 @@ impl PersistentState {
 }
 
 /// Eframe-specific state surrounding the UI-agnostic [`RuntimeKernel`].
+// Visibility and overlay booleans are independent pieces of immediate-mode UI
+// state rather than a mutually exclusive state machine.
+#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct RuntimeState<A> {
     pub kernel: RuntimeKernel<A>,
     pub agent_inspector: Arc<AgentInspector>,
@@ -247,8 +250,8 @@ impl<A: Application> Workbench<A> {
                 let blueprint = builder.finish();
                 Ok(Box::new(WorkbenchHost::new(
                     cc,
-                    app_id,
-                    workspace_id,
+                    &app_id,
+                    workspace_id.as_deref(),
                     title,
                     blueprint,
                 )))
@@ -261,8 +264,8 @@ impl<A: Application> Workbench<A> {
 impl<A: Application> WorkbenchHost<A> {
     fn new(
         cc: &eframe::CreationContext<'_>,
-        app_id: String,
-        workspace_id: Option<String>,
+        app_id: &str,
+        workspace_id: Option<&str>,
         title: String,
         mut blueprint: Blueprint<A>,
     ) -> Self {
@@ -270,7 +273,7 @@ impl<A: Application> WorkbenchHost<A> {
         egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
         cc.egui_ctx.set_fonts(fonts);
 
-        let storage_key = workspace_id.as_ref().map_or_else(
+        let storage_key = workspace_id.map_or_else(
             || format!("egui-workbench::{app_id}"),
             |workspace| format!("egui-workbench::{app_id}::workspace::{workspace}"),
         );
@@ -874,7 +877,8 @@ impl<A: Application> WorkbenchHost<A> {
             };
             let mut candidate = self.runtime.pending_chord.clone();
             candidate.push(stroke.clone());
-            if self.try_sequence(KeySequence(candidate.clone())) {
+            let candidate_sequence = KeySequence(candidate.clone());
+            if self.try_sequence(&candidate_sequence) {
                 self.runtime.pending_chord.clear();
                 continue;
             }
@@ -884,15 +888,16 @@ impl<A: Application> WorkbenchHost<A> {
                 continue;
             }
             self.runtime.pending_chord.clear();
-            let _ = self.try_sequence(KeySequence::single(stroke));
+            let sequence = KeySequence::single(stroke);
+            let _ = self.try_sequence(&sequence);
         }
     }
 
-    fn try_sequence(&mut self, sequence: KeySequence) -> bool {
+    fn try_sequence(&mut self, sequence: &KeySequence) -> bool {
         let Some(action) = self
             .blueprint
             .keymap
-            .matching(&sequence, &self.runtime.contexts)
+            .matching(sequence, &self.runtime.contexts)
             .next()
             .map(|binding| binding.action.clone())
         else {

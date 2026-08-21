@@ -274,7 +274,7 @@ impl<A: 'static> RuntimeKernel<A> {
             events: self.events.clone(),
             cancellation: self.task_runtime.root_token(),
         };
-        if let Err(error) = self.lifecycle.start_all(lifecycle_cx) {
+        if let Err(error) = self.lifecycle.start_all(&lifecycle_cx) {
             self.shutdown.phase = RuntimePhase::Failed;
             self.shutdown.error = Some(error.to_string());
             return Err(error.into());
@@ -611,7 +611,7 @@ impl<A: 'static> RuntimeKernel<A> {
                     events: self.events.clone(),
                     cancellation: self.task_runtime.root_token(),
                 };
-                let errors = self.lifecycle.stop_all(cx);
+                let errors = self.lifecycle.stop_all(&cx);
                 if !errors.is_empty() {
                     self.shutdown.error = Some(
                         errors
