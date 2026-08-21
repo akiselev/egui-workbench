@@ -149,11 +149,15 @@ impl<A: 'static> HeadlessHarness<A> {
         self.kernel.dispatch(invocation)
     }
 
+    /// Errors when `args` cannot be serialized; nothing is dispatched in that case.
+    ///
+    /// # Errors
+    /// Returns `serde_json::Error` when `args` cannot be serialized to JSON.
     pub fn invoke<Args: Serialize, Output>(
         &mut self,
         command: Command<Args, Output>,
         args: Args,
-    ) -> CommandExecutionId {
+    ) -> serde_json::Result<CommandExecutionId> {
         self.kernel.invoke(command, args)
     }
 
@@ -267,7 +271,7 @@ mod tests {
             cx.effect(WorkbenchEffect::ToggleBottomPanel);
         });
         let mut harness = builder.build(1);
-        let execution = harness.invoke(ADD, 2);
+        let execution = harness.invoke(ADD, 2).unwrap();
         harness.run_until_idle(8);
         assert_eq!(*harness.app(), 5);
         assert_eq!(

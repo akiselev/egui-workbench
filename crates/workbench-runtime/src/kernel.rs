@@ -302,12 +302,16 @@ impl<A: 'static> RuntimeKernel<A> {
         id
     }
 
+    /// Errors when `args` cannot be serialized; nothing is dispatched in that case.
+    ///
+    /// # Errors
+    /// Returns `serde_json::Error` when `args` cannot be serialized to JSON.
     pub fn invoke<Args: serde::Serialize, Output>(
         &mut self,
         command: egui_workbench_core::Command<Args, Output>,
         args: Args,
-    ) -> CommandExecutionId {
-        self.dispatch(CommandInvocation::new(command, args))
+    ) -> serde_json::Result<CommandExecutionId> {
+        Ok(self.dispatch(CommandInvocation::new(command, args)?))
     }
 
     pub fn publish<E: Clone + Send + Sync + 'static>(&self, event: E) -> u64 {
@@ -605,23 +609,29 @@ impl<A: 'static> RuntimeKernel<A> {
                 }
             }
             RuntimePhase::StoppingServices => {
+                // Stop hooks run on the runtime and are polled across ticks; the frame
+                // thread never blocks on hook futures.
                 let cx = LifecycleContext {
                     services: self.services.clone(),
                     tasks: self.task_runtime.clone(),
                     events: self.events.clone(),
                     cancellation: self.task_runtime.root_token(),
                 };
-                let errors = self.lifecycle.stop_all(&cx);
-                if !errors.is_empty() {
-                    self.shutdown.error = Some(
-                        errors
-                            .into_iter()
-                            .map(|e| e.to_string())
-                            .collect::<Vec<_>>()
-                            .join("; "),
-                    );
+                if !self.lifecycle.stop_begun() {
+                    self.lifecycle.begin_stop(&cx);
                 }
-                self.shutdown.phase = RuntimePhase::StoppingTasks;
+                if let Some(errors) = self.lifecycle.poll_stop() {
+                    if !errors.is_empty() {
+                        self.shutdown.error = Some(
+                            errors
+                                .into_iter()
+                                .map(|e| e.to_string())
+                                .collect::<Vec<_>>()
+                                .join("; "),
+                        );
+                    }
+                    self.shutdown.phase = RuntimePhase::StoppingTasks;
+                }
             }
             RuntimePhase::StoppingTasks => {
                 if !self.task_runtime.shutdown(self.shutdown_timeout) {

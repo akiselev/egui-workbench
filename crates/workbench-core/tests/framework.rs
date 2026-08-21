@@ -23,6 +23,21 @@ fn context_expressions_compose() {
 }
 
 #[test]
+fn invocation_encoding_errors_instead_of_substituting_null() {
+    // JSON objects require string keys; tuple keys cannot be converted, so encoding fails.
+    let bad: Action<std::collections::BTreeMap<(u32, u32), u32>> = Action::new("test.bad.args");
+    let bad_args: std::collections::BTreeMap<(u32, u32), u32> = [((1, 2), 3)].into();
+    let invocation = ActionInvocation::new(bad, bad_args);
+    assert!(
+        invocation.is_err(),
+        "encoding must fail, not substitute null"
+    );
+
+    let invocation = ActionInvocation::new(ADD, 7).unwrap();
+    assert_eq!(invocation.arguments, serde_json::json!(7));
+}
+
+#[test]
 fn typed_actions_round_trip_through_erased_registry() {
     let mut registry = ActionRegistry::<App>::default();
     registry.register(ADD, ActionMetadata::new("Add"), |app, amount, _cx| {
@@ -33,7 +48,9 @@ fn typed_actions_round_trip_through_erased_registry() {
     let contexts = ContextStore::default();
     let mut app = App::default();
     let mut cx = ActionContext::default();
-    let invocation = ActionInvocation::new(ADD, 7).from_source(ActionSource::Agent);
+    let invocation = ActionInvocation::new(ADD, 7)
+        .unwrap()
+        .from_source(ActionSource::Agent);
 
     registry
         .invoke(&mut app, &contexts, invocation, &mut cx)
@@ -123,7 +140,9 @@ fn action_handlers_receive_invocation_source_and_services() {
         .invoke(
             &mut app,
             &ContextStore::default(),
-            ActionInvocation::new(ADD, 4).from_source(ActionSource::Agent),
+            ActionInvocation::new(ADD, 4)
+                .unwrap()
+                .from_source(ActionSource::Agent),
             &mut ActionContext::with_services(services),
         )
         .unwrap();

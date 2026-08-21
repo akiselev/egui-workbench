@@ -175,6 +175,31 @@ pub struct ManagedServiceHost {
     catalog: ManagedServiceCatalog,
     states: Arc<RwLock<HashMap<TypeId, ManagedServiceSnapshot>>>,
     started_order: Vec<usize>,
+    /// The single stop hook currently running. Hooks are intentionally serialized so a
+    /// dependent finishes stopping before its dependencies are touched.
+    stop_in_flight: Option<InFlightStop>,
+    stop_context: Option<LifecycleContext>,
+    stop_errors: Vec<LifecycleError>,
+    stop_begun: bool,
+}
+
+struct InFlightStop {
+    type_id: TypeId,
+    service: &'static str,
+    handle: tokio::task::JoinHandle<Result<(), String>>,
+}
+
+/// Polls a tokio `JoinHandle` once with a no-op waker; returns its result when finished.
+fn try_join<T>(
+    handle: &mut tokio::task::JoinHandle<T>,
+) -> Option<std::result::Result<T, tokio::task::JoinError>> {
+    use std::task::Poll;
+    let waker = std::task::Waker::noop();
+    let mut cx = std::task::Context::from_waker(waker);
+    match std::pin::Pin::new(handle).poll(&mut cx) {
+        Poll::Ready(result) => Some(result),
+        Poll::Pending => None,
+    }
 }
 
 impl ManagedServiceHost {
@@ -200,6 +225,10 @@ impl ManagedServiceHost {
             catalog,
             states: Arc::new(RwLock::new(states)),
             started_order: Vec::new(),
+            stop_in_flight: None,
+            stop_context: None,
+            stop_errors: Vec::new(),
+            stop_begun: false,
         }
     }
 
@@ -302,6 +331,101 @@ impl ManagedServiceHost {
             self.set_state(entry.type_id, ServiceLifecycleState::Stopped, None);
         }
         errors
+    }
+
+    /// Whether [`ManagedServiceHost::begin_stop`] has been called for this shutdown.
+    #[must_use]
+    pub fn stop_begun(&self) -> bool {
+        self.stop_begun
+    }
+
+    /// Begins stopping all managed services without blocking the caller.
+    ///
+    /// Each stop hook is spawned onto the runtime; completion is observed through
+    /// [`ManagedServiceHost::poll_stop`] so the frame thread never blocks on hook futures.
+    /// The stop order is reverse start order.
+    pub fn begin_stop(&mut self, cx: &LifecycleContext) {
+        if self.stop_begun {
+            return;
+        }
+        self.stop_begun = true;
+        self.stop_context = Some(cx.clone());
+        self.begin_next_stop();
+    }
+
+    fn begin_next_stop(&mut self) {
+        let cx = self
+            .stop_context
+            .as_ref()
+            .expect("stop context missing after begin_stop")
+            .clone();
+        while let Some(index) = self.started_order.pop() {
+            let entry = &self.catalog.entries[index];
+            let type_id = entry.type_id;
+            let service = entry.type_name;
+            self.set_state(type_id, ServiceLifecycleState::Stopping, None);
+            match &entry.stop {
+                Some(stop) => {
+                    let future = stop(cx.clone());
+                    self.stop_in_flight = Some(InFlightStop {
+                        type_id,
+                        service,
+                        handle: cx.tasks.spawn_detached(future),
+                    });
+                    return;
+                }
+                None => self.set_state(type_id, ServiceLifecycleState::Stopped, None),
+            }
+        }
+    }
+
+    /// Returns `Some(errors)` once every in-flight stop hook has settled.
+    #[must_use]
+    pub fn poll_stop(&mut self) -> Option<Vec<LifecycleError>> {
+        if !self.stop_begun {
+            return None;
+        }
+        if let Some(stop) = self.stop_in_flight.as_mut() {
+            let result = try_join(&mut stop.handle)?;
+            let stop = self.stop_in_flight.take()?;
+            match result {
+                Ok(Ok(())) => {
+                    self.set_state(stop.type_id, ServiceLifecycleState::Stopped, None);
+                }
+                Ok(Err(message)) => {
+                    self.set_state(
+                        stop.type_id,
+                        ServiceLifecycleState::Failed,
+                        Some(message.clone()),
+                    );
+                    self.stop_errors.push(LifecycleError::Hook {
+                        service: stop.service,
+                        phase: "stop",
+                        message,
+                    });
+                }
+                Err(join_error) => {
+                    let message = join_error.to_string();
+                    self.set_state(
+                        stop.type_id,
+                        ServiceLifecycleState::Failed,
+                        Some(message.clone()),
+                    );
+                    self.stop_errors.push(LifecycleError::Hook {
+                        service: stop.service,
+                        phase: "stop",
+                        message,
+                    });
+                }
+            }
+            self.begin_next_stop();
+        }
+        if self.stop_in_flight.is_none() && self.started_order.is_empty() {
+            self.stop_context = None;
+            Some(std::mem::take(&mut self.stop_errors))
+        } else {
+            None
+        }
     }
 
     #[must_use]
@@ -465,11 +589,104 @@ mod tests {
         let mut host = ManagedServiceHost::new(catalog);
         host.start_all(&cx).unwrap();
         assert_eq!(&*order.lock().unwrap(), &["db:start", "index:start"]);
-        assert!(host.stop_all(&cx).is_empty());
+        host.begin_stop(&cx);
+        // Stop hooks run detached; poll until both settle without blocking.
+        let errors = loop {
+            if let Some(errors) = host.poll_stop() {
+                break errors;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert!(errors.is_empty());
         assert_eq!(
             &*order.lock().unwrap(),
             &["db:start", "index:start", "index:stop", "db:stop"]
         );
+    }
+
+    #[test]
+    fn stop_polling_never_blocks_the_frame_thread() {
+        let services = ServiceRegistry::default();
+        let database = services.insert(Database);
+        let mut catalog = ManagedServiceCatalog::default();
+        let gate = Arc::new(Mutex::new(false));
+        let hook_gate = Arc::clone(&gate);
+        let _registration = catalog.register(database).stop(move |_, _| {
+            let gate = Arc::clone(&hook_gate);
+            async move {
+                // Hold the hook open until the polling thread releases it.
+                loop {
+                    if *gate.lock().unwrap() {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                Ok(())
+            }
+        });
+        let cx = context(services);
+        let mut host = ManagedServiceHost::new(catalog);
+        host.start_all(&cx).unwrap();
+        host.begin_stop(&cx);
+
+        // The first poll observes the still-running hook and returns immediately.
+        assert!(host.poll_stop().is_none());
+
+        *gate.lock().unwrap() = true;
+        let errors = loop {
+            if let Some(errors) = host.poll_stop() {
+                break errors;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert!(errors.is_empty());
+    }
+
+    #[test]
+    fn stop_errors_survive_until_later_hooks_finish() {
+        let services = ServiceRegistry::default();
+        let database = services.insert(Database);
+        let index = services.insert(Index);
+        let gate = Arc::new(AtomicBool::new(false));
+        let mut catalog = ManagedServiceCatalog::default();
+        let wait_gate = Arc::clone(&gate);
+        let _registration = catalog.register(database).stop(move |_, _| {
+            let gate = Arc::clone(&wait_gate);
+            async move {
+                while !gate.load(Ordering::Acquire) {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                Ok(())
+            }
+        });
+        let _registration = catalog
+            .register(index)
+            .depends_on::<Database>()
+            .stop(|_, _| async { Err("index stop failed".into()) });
+        let cx = context(services);
+        let mut host = ManagedServiceHost::new(catalog);
+        host.start_all(&cx).unwrap();
+        host.begin_stop(&cx);
+
+        for _ in 0..100 {
+            assert!(host.poll_stop().is_none());
+            if host.snapshots().iter().any(|snapshot| {
+                snapshot.type_name == type_name::<Index>()
+                    && snapshot.state == ServiceLifecycleState::Failed
+            }) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        gate.store(true, Ordering::Release);
+        let errors = loop {
+            if let Some(errors) = host.poll_stop() {
+                break errors;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].to_string().contains("index stop failed"));
     }
 
     #[test]

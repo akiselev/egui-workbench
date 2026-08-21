@@ -131,17 +131,30 @@ impl<A> UiContext<'_, A> {
         self.pending_commands.push_back(invocation);
     }
 
-    pub fn invoke<Args: Serialize, Output>(&mut self, command: Command<Args, Output>, args: Args) {
-        self.dispatch(CommandInvocation::new(command, args).from_source(CommandSource::Button));
+    /// Errors when `args` cannot be serialized; nothing is dispatched in that case.
+    ///
+    /// # Errors
+    /// Returns `serde_json::Error` when `args` cannot be serialized to JSON.
+    pub fn invoke<Args: Serialize, Output>(
+        &mut self,
+        command: Command<Args, Output>,
+        args: Args,
+    ) -> serde_json::Result<()> {
+        self.invoke_from(command, args, CommandSource::Button)
     }
 
+    /// Errors when `args` cannot be serialized; nothing is dispatched in that case.
+    ///
+    /// # Errors
+    /// Returns `serde_json::Error` when `args` cannot be serialized to JSON.
     pub fn invoke_from<Args: Serialize, Output>(
         &mut self,
         command: Command<Args, Output>,
         args: Args,
         source: CommandSource,
-    ) {
-        self.dispatch(CommandInvocation::new(command, args).from_source(source));
+    ) -> serde_json::Result<()> {
+        self.dispatch(CommandInvocation::new(command, args)?.from_source(source));
+        Ok(())
     }
 
     pub fn action_button<T: Serialize>(
@@ -177,7 +190,8 @@ impl<A> UiContext<'_, A> {
             })
             .inner;
         if response.clicked() {
-            self.invoke_from(command, args, CommandSource::Button);
+            // Widget helpers cannot surface encode errors; a failed encode dispatches nothing.
+            let _ = self.invoke_from(command, args, CommandSource::Button);
         }
         response
     }
@@ -222,7 +236,8 @@ impl<A> UiContext<'_, A> {
             .push_id(command.id(), |ui| ui.add_enabled(enabled, button))
             .inner;
         if response.clicked() {
-            self.invoke_from(command, args, CommandSource::Menu);
+            // Widget helpers cannot surface encode errors; a failed encode dispatches nothing.
+            let _ = self.invoke_from(command, args, CommandSource::Menu);
         }
         response
     }
@@ -318,16 +333,29 @@ impl<A> LogicContext<'_, A> {
     pub fn dispatch(&mut self, invocation: CommandInvocation) {
         self.pending_commands.push_back(invocation);
     }
-    pub fn invoke<Args: Serialize, Output>(&mut self, command: Command<Args, Output>, args: Args) {
-        self.dispatch(CommandInvocation::new(command, args));
+    /// Errors when `args` cannot be serialized; nothing is dispatched in that case.
+    ///
+    /// # Errors
+    /// Returns `serde_json::Error` when `args` cannot be serialized to JSON.
+    pub fn invoke<Args: Serialize, Output>(
+        &mut self,
+        command: Command<Args, Output>,
+        args: Args,
+    ) -> serde_json::Result<()> {
+        self.invoke_from(command, args, CommandSource::Programmatic)
     }
+    /// Errors when `args` cannot be serialized; nothing is dispatched in that case.
+    ///
+    /// # Errors
+    /// Returns `serde_json::Error` when `args` cannot be serialized to JSON.
     pub fn invoke_from<Args: Serialize, Output>(
         &mut self,
         command: Command<Args, Output>,
         args: Args,
         source: CommandSource,
-    ) {
-        self.dispatch(CommandInvocation::new(command, args).from_source(source));
+    ) -> serde_json::Result<()> {
+        self.dispatch(CommandInvocation::new(command, args)?.from_source(source));
+        Ok(())
     }
     pub fn effect(&mut self, effect: WorkbenchEffect) {
         self.effects.push_back(effect);

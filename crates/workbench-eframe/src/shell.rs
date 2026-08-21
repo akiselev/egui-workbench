@@ -306,11 +306,11 @@ impl<A: Application> WorkbenchHost<A> {
                                     .frame(false),
                             )
                             .on_hover_text(title);
-                        if response.clicked() {
-                            self.queue_action(
+                        if response.clicked()
+                            && let Ok(invocation) =
                                 ActionInvocation::new(builtins::SELECT_ACTIVITY, id.to_string())
-                                    .from_source(ActionSource::Button),
-                            );
+                        {
+                            self.queue_action(invocation.from_source(ActionSource::Button));
                             self.runtime.primary_sidebar_visible = true;
                         }
                     }
@@ -1030,11 +1030,11 @@ impl<A: Application> WorkbenchHost<A> {
             .resizable(false)
             .title_bar(false)
             .show(ctx, |ui| {
-                if let Some(id) = picker.show(ui, &mut self.runtime.theme_picker_state) {
-                    self.queue_action(
+                if let Some(id) = picker.show(ui, &mut self.runtime.theme_picker_state)
+                    && let Ok(invocation) =
                         ActionInvocation::new(builtins::SELECT_THEME, id.to_string())
-                            .from_source(ActionSource::CommandPalette),
-                    );
+                {
+                    self.queue_action(invocation.from_source(ActionSource::CommandPalette));
                     self.runtime.theme_picker_open = false;
                     self.runtime.theme_picker_state.query.clear();
                 }
@@ -1373,7 +1373,10 @@ impl<A: Application> WorkbenchHost<A> {
     }
 
     fn queue_unit(&mut self, action: egui_workbench_core::Action<()>, source: ActionSource) {
-        self.queue_action(ActionInvocation::unit(action).from_source(source));
+        // `()` arguments always serialize; a failed encode dispatches nothing.
+        if let Ok(invocation) = ActionInvocation::unit(action) {
+            self.queue_action(invocation.from_source(source));
+        }
     }
 
     fn queue_action(&mut self, invocation: ActionInvocation) {

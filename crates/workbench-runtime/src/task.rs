@@ -167,11 +167,24 @@ impl WorkerContext {
     }
 }
 
+/// Which reset-generation of a [`TaskScope`] a task or cancellation belongs to.
+///
+/// Cancelling a stale generation is a no-op: a scope that was reset (for example a document
+/// closed and reopened) must not let old handles cancel the new generation's tasks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ScopeGeneration(pub u64);
+
+#[derive(Clone, Debug)]
+struct ScopeEntry {
+    token: CancellationToken,
+    generation: ScopeGeneration,
+}
+
 struct TaskRuntimeInner {
     runtime: Runtime,
     tracker: TaskTracker,
-    root: CancellationToken,
-    scope_tokens: RwLock<HashMap<TaskScope, CancellationToken>>,
+    root: RwLock<ScopeEntry>,
+    scopes: RwLock<HashMap<TaskScope, ScopeEntry>>,
     task_tokens: RwLock<HashMap<TaskId, CancellationToken>>,
     cpu_slots: Arc<Semaphore>,
     repaint: Arc<dyn RepaintSignal>,
@@ -218,8 +231,11 @@ impl TaskRuntime {
             inner: Arc::new(TaskRuntimeInner {
                 runtime,
                 tracker: TaskTracker::new(),
-                root: CancellationToken::new(),
-                scope_tokens: RwLock::new(HashMap::new()),
+                root: RwLock::new(ScopeEntry {
+                    token: CancellationToken::new(),
+                    generation: ScopeGeneration::default(),
+                }),
+                scopes: RwLock::new(HashMap::new()),
                 task_tokens: RwLock::new(HashMap::new()),
                 cpu_slots: Arc::new(Semaphore::new(cpu_limit.max(1))),
                 repaint,
@@ -234,25 +250,86 @@ impl TaskRuntime {
     }
     #[must_use]
     pub fn root_token(&self) -> CancellationToken {
-        self.inner.root.clone()
+        self.inner.root.read().token.clone()
     }
     #[must_use]
     pub fn tracked_count(&self) -> usize {
         self.inner.tracker.len()
     }
 
-    fn token_for_scope(&self, scope: &TaskScope) -> CancellationToken {
+    fn entry_for_scope(&self, scope: &TaskScope) -> ScopeEntry {
         if matches!(scope, TaskScope::Application) {
-            return self.inner.root.clone();
+            return self.inner.root.read().clone();
         }
-        if let Some(token) = self.inner.scope_tokens.read().get(scope).cloned() {
-            return token;
+        // Hold the root read lock until the scope lookup/insert is complete so an
+        // application reset cannot install a child of the retired root afterward.
+        let root = self.inner.root.read();
+        if let Some(entry) = self.inner.scopes.read().get(scope) {
+            return entry.clone();
         }
-        let mut tokens = self.inner.scope_tokens.write();
-        tokens
+        let mut scopes = self.inner.scopes.write();
+        scopes
             .entry(scope.clone())
-            .or_insert_with(|| self.inner.root.child_token())
+            .or_insert_with(|| ScopeEntry {
+                token: root.token.child_token(),
+                generation: ScopeGeneration::default(),
+            })
             .clone()
+    }
+
+    fn token_for_scope(&self, scope: &TaskScope) -> CancellationToken {
+        self.entry_for_scope(scope).token
+    }
+
+    /// Current reset-generation of `scope`. Tasks spawned now belong to this generation.
+    #[must_use]
+    pub fn scope_generation(&self, scope: &TaskScope) -> ScopeGeneration {
+        self.entry_for_scope(scope).generation
+    }
+
+    /// Cancels the current generation of `scope` and starts a new one.
+    ///
+    /// Returns the generation tasks should use from now on. Cancellation tokens handed out
+    /// before the reset stay bound to the retired generation and cannot reach new tasks.
+    #[must_use]
+    pub fn reset_scope(&self, scope: &TaskScope) -> ScopeGeneration {
+        if matches!(scope, TaskScope::Application) {
+            let mut root = self.inner.root.write();
+            root.token.cancel();
+            root.generation.0 = root.generation.0.saturating_add(1);
+            root.token = CancellationToken::new();
+            let mut scopes = self.inner.scopes.write();
+            for entry in scopes.values_mut() {
+                entry.token.cancel();
+                entry.generation.0 = entry.generation.0.saturating_add(1);
+                entry.token = root.token.child_token();
+            }
+            return root.generation;
+        }
+        let root = self.inner.root.read();
+        let mut scopes = self.inner.scopes.write();
+        let entry = scopes.entry(scope.clone()).or_insert_with(|| ScopeEntry {
+            token: root.token.child_token(),
+            generation: ScopeGeneration::default(),
+        });
+        entry.token.cancel();
+        entry.generation.0 = entry.generation.0.saturating_add(1);
+        entry.token = root.token.child_token();
+        entry.generation
+    }
+
+    /// Cancels `scope`'s tasks only if they still belong to `generation`.
+    ///
+    /// Returns `false` for a stale generation: the scope was reset since, and its current
+    /// tasks must not be cancelled through an outdated handle.
+    #[must_use]
+    pub fn cancel_scoped(&self, scope: &TaskScope, generation: ScopeGeneration) -> bool {
+        let entry = self.entry_for_scope(scope);
+        if entry.generation != generation {
+            return false;
+        }
+        entry.token.cancel();
+        true
     }
 
     #[must_use]
@@ -264,13 +341,15 @@ impl TaskRuntime {
         marked
     }
 
+    /// Cancels the current generation of `scope`. See [`TaskRuntime::reset_scope`] when the
+    /// scope should also start a fresh generation.
     pub fn cancel_scope(&self, scope: &TaskScope) {
         if matches!(scope, TaskScope::Application) {
-            self.inner.root.cancel();
+            self.inner.root.read().token.cancel();
             return;
         }
-        if let Some(token) = self.inner.scope_tokens.read().get(scope) {
-            token.cancel();
+        if let Some(entry) = self.inner.scopes.read().get(scope) {
+            entry.token.cancel();
         }
     }
 
@@ -531,9 +610,22 @@ impl TaskRuntime {
         self.inner.runtime.block_on(future)
     }
 
+    /// Spawns a future onto the runtime without task-tracker bookkeeping.
+    ///
+    /// Used for short-lived lifecycle hooks whose completion is polled by the caller
+    /// instead of being awaited through [`TaskTracker`](tokio_util::task::TaskTracker).
+    #[must_use]
+    pub fn spawn_detached<F>(&self, future: F) -> tokio::task::JoinHandle<F::Output>
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        self.inner.runtime.handle().spawn(future)
+    }
+
     #[must_use]
     pub fn shutdown(&self, timeout: Duration) -> bool {
-        self.inner.root.cancel();
+        self.inner.root.read().token.cancel();
         self.inner.tracker.close();
         self.inner.runtime.block_on(async {
             tokio::time::timeout(timeout, self.inner.tracker.wait())
@@ -610,5 +702,96 @@ mod tests {
             thread::sleep(Duration::from_millis(5));
         }
         assert!(cancel_handle.is_finished());
+    }
+
+    #[test]
+    fn stale_scope_generation_cannot_cancel_new_tasks() {
+        let runtime = TaskRuntime::default();
+        let scope = TaskScope::Custom("doc-scope".into());
+
+        // Generation 0: spawn a task that waits for cancellation.
+        let gen0 = runtime.scope_generation(&scope);
+        let stale_task =
+            runtime.spawn_async(TaskSpec::new("old").scope(scope.clone()), |cx| async move {
+                cx.cancelled().await;
+                Ok::<(), String>(())
+            });
+
+        // Reset the scope: the old generation's tasks are cancelled and a new
+        // generation begins.
+        let gen1 = runtime.reset_scope(&scope);
+        assert_eq!(gen0, ScopeGeneration(0));
+        assert_eq!(gen1, ScopeGeneration(1));
+        for _ in 0..100 {
+            if stale_task.is_finished() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(stale_task.is_finished(), "reset must retire old tasks");
+
+        // A task spawned after the reset belongs to the new generation.
+        let fresh_task =
+            runtime.spawn_async(TaskSpec::new("new").scope(scope.clone()), |cx| async move {
+                cx.cancelled().await;
+                Ok::<(), String>(())
+            });
+        thread::sleep(Duration::from_millis(20));
+        assert!(!fresh_task.is_finished());
+
+        // A stale handle cannot cancel the new generation's tasks...
+        assert!(!runtime.cancel_scoped(&scope, gen0));
+        thread::sleep(Duration::from_millis(20));
+        assert!(!fresh_task.is_finished());
+
+        // ...while cancelling the concrete current generation does.
+        assert!(runtime.cancel_scoped(&scope, gen1));
+        for _ in 0..100 {
+            if fresh_task.is_finished() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(fresh_task.is_finished());
+    }
+
+    #[test]
+    fn application_scope_reset_starts_a_fresh_root_generation() {
+        let runtime = TaskRuntime::default();
+        let app = TaskScope::Application;
+        let document = TaskScope::Custom("document".into());
+        let app_gen0 = runtime.scope_generation(&app);
+        let document_gen0 = runtime.scope_generation(&document);
+        let old_task = runtime.spawn_async(
+            TaskSpec::new("old").scope(document.clone()),
+            |cx| async move {
+                cx.cancelled().await;
+                Ok::<(), String>(())
+            },
+        );
+
+        let app_gen1 = runtime.reset_scope(&app);
+        assert_eq!(app_gen1, ScopeGeneration(app_gen0.0 + 1));
+        for _ in 0..100 {
+            if old_task.is_finished() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(old_task.is_finished());
+
+        let document_gen1 = runtime.scope_generation(&document);
+        assert_ne!(document_gen1, document_gen0);
+        let fresh_task = runtime.spawn_async(
+            TaskSpec::new("fresh").scope(document.clone()),
+            |cx| async move {
+                cx.cancelled().await;
+                Ok::<(), String>(())
+            },
+        );
+        thread::sleep(Duration::from_millis(20));
+        assert!(!fresh_task.is_finished());
+        assert!(!runtime.cancel_scoped(&document, document_gen0));
+        assert!(runtime.cancel_scoped(&document, document_gen1));
     }
 }

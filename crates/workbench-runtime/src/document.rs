@@ -121,6 +121,14 @@ pub trait ResourceProvider: Send + Sync + 'static {
         bytes: Vec<u8>,
         expected: Option<ResourceRevision>,
     ) -> ResourceFuture<ResourceRevision>;
+
+    /// Creates a resource only if it does not already exist.
+    ///
+    /// Providers that cannot offer an atomic create-if-absent operation must keep the
+    /// safe default and reject the request rather than emulate it with a racy read/write.
+    fn create(&self, uri: DocumentUri, _bytes: Vec<u8>) -> ResourceFuture<ResourceRevision> {
+        Box::pin(async move { Err(ResourceError::Unsupported(uri)) })
+    }
 }
 
 #[derive(Clone, Default)]
@@ -178,6 +186,23 @@ impl ResourceProvider for MemoryResourceProvider {
             Ok(ResourceRevision(next.to_string()))
         })
     }
+
+    fn create(&self, uri: DocumentUri, bytes: Vec<u8>) -> ResourceFuture<ResourceRevision> {
+        let inner = Arc::clone(&self.inner);
+        let revision = Arc::clone(&self.revision);
+        Box::pin(async move {
+            let mut guard = inner.write();
+            if guard.contains_key(&uri) {
+                let current = guard
+                    .get(&uri)
+                    .map(|(_, revision)| ResourceRevision(revision.to_string()));
+                return Err(ResourceError::Conflict { uri, current });
+            }
+            let next = revision.fetch_add(1, Ordering::Relaxed) + 1;
+            guard.insert(uri, (bytes, next));
+            Ok(ResourceRevision(next.to_string()))
+        })
+    }
 }
 
 #[derive(Clone, Default)]
@@ -193,12 +218,16 @@ impl ResourceProvider for FileResourceProvider {
             let path = uri
                 .file_path()
                 .ok_or_else(|| ResourceError::Unsupported(uri.clone()))?;
-            let bytes = tokio::fs::read(&path)
-                .await
-                .map_err(|error| ResourceError::Io {
-                    uri: uri.clone(),
-                    message: error.to_string(),
-                })?;
+            let bytes = tokio::fs::read(&path).await.map_err(|error| {
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    ResourceError::NotFound(uri.clone())
+                } else {
+                    ResourceError::Io {
+                        uri: uri.clone(),
+                        message: error.to_string(),
+                    }
+                }
+            })?;
             let revision = file_revision(&path)
                 .await
                 .map_err(|message| ResourceError::Io {
@@ -265,6 +294,49 @@ impl ResourceProvider for FileResourceProvider {
                 .map_err(|message| ResourceError::Io { uri, message })
         })
     }
+
+    fn create(&self, uri: DocumentUri, bytes: Vec<u8>) -> ResourceFuture<ResourceRevision> {
+        Box::pin(async move {
+            let path = uri
+                .file_path()
+                .ok_or_else(|| ResourceError::Unsupported(uri.clone()))?;
+            if let Some(parent) = path.parent() {
+                tokio::fs::create_dir_all(parent)
+                    .await
+                    .map_err(|error| ResourceError::Io {
+                        uri: uri.clone(),
+                        message: error.to_string(),
+                    })?;
+            }
+            let tmp = path.with_extension(format!("{}.workbench-tmp", Uuid::new_v4()));
+            tokio::fs::write(&tmp, bytes)
+                .await
+                .map_err(|error| ResourceError::Io {
+                    uri: uri.clone(),
+                    message: error.to_string(),
+                })?;
+            match tokio::fs::hard_link(&tmp, &path).await {
+                Ok(()) => {
+                    let _ = tokio::fs::remove_file(&tmp).await;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let _ = tokio::fs::remove_file(&tmp).await;
+                    let current = file_revision(&path).await.ok();
+                    return Err(ResourceError::Conflict { uri, current });
+                }
+                Err(error) => {
+                    let _ = tokio::fs::remove_file(&tmp).await;
+                    return Err(ResourceError::Io {
+                        uri,
+                        message: error.to_string(),
+                    });
+                }
+            }
+            file_revision(&path)
+                .await
+                .map_err(|message| ResourceError::Io { uri, message })
+        })
+    }
 }
 
 async fn file_revision(path: &Path) -> Result<ResourceRevision, String> {
@@ -297,6 +369,10 @@ pub enum DocumentError {
     NotReady(DocumentId),
     #[error("document already has an operation in progress: {0}")]
     Busy(DocumentId),
+    #[error("save-as target already exists: {0}")]
+    AlreadyExists(DocumentUri),
+    #[error("document has unsaved edits: {0}")]
+    Dirty(DocumentId),
 }
 
 pub trait DocumentCodec: Send + Sync + 'static {
@@ -362,6 +438,32 @@ pub enum DocumentState {
     Conflict,
     Failed,
     Closed,
+}
+
+/// What `save_as` does when the target URI already holds a resource.
+///
+/// The default is explicit refusal: silently overwriting another document's storage is a bug,
+/// not a convenience.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SaveAsCollision {
+    /// Refuse with [`DocumentError::AlreadyExists`] when the target exists.
+    #[default]
+    Refuse,
+    /// Replace the existing target unconditionally.
+    Overwrite,
+}
+
+/// What `reload` does when the document holds unsaved edits.
+///
+/// The default is explicit refusal: silently discarding a user's work on reload is a bug,
+/// not a convenience.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReloadDirtyPolicy {
+    /// Refuse with [`DocumentError::Dirty`] when the document has unsaved edits.
+    #[default]
+    Refuse,
+    /// Discard unsaved edits and load the backing resource as-is.
+    Discard,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -886,7 +988,7 @@ impl DocumentManager {
         tasks: &TaskRuntime,
         events: &EventHub,
     ) -> Result<(), DocumentError> {
-        self.save_internal(id, None, false, tasks, events)
+        self.save_internal(id, None, false, false, tasks, events)
     }
 
     /// Begin saving a document to a new URI.
@@ -894,14 +996,57 @@ impl DocumentManager {
     /// # Errors
     ///
     /// Returns an error when the document cannot be prepared for saving.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the document cannot be prepared for saving, or immediately
+    /// returns `DocumentError::AlreadyExists` under [`SaveAsCollision::Refuse`] when the
+    /// target resource already exists.
     pub fn save_as(
         &self,
         id: &DocumentId,
         uri: &DocumentUri,
+        collision: SaveAsCollision,
         tasks: &TaskRuntime,
         events: &EventHub,
     ) -> Result<(), DocumentError> {
-        self.save_internal(id, Some(uri), true, tasks, events)
+        if collision == SaveAsCollision::Refuse {
+            // Preflight the target so refusal is observable at the call site instead of
+            // surfacing as a failed save task after the fact.
+            let provider = {
+                let documents = self.inner.documents.read();
+                let entry = documents
+                    .get(id)
+                    .ok_or_else(|| DocumentError::NotFound(id.clone()))?;
+                if matches!(
+                    entry.record.state,
+                    DocumentState::Saving | DocumentState::Loading
+                ) {
+                    return Err(DocumentError::Busy(id.clone()));
+                }
+                self.inner
+                    .providers
+                    .read()
+                    .get(uri.scheme())
+                    .cloned()
+                    .ok_or_else(|| DocumentError::UnknownScheme(uri.scheme().to_owned()))?
+            };
+            match tasks.block_on(provider.read(uri.clone())) {
+                // The eventual create remains atomic; this preflight only provides the
+                // convenient immediate AlreadyExists error for a confirmed target.
+                Err(ResourceError::NotFound(_)) => {}
+                Ok(_) => return Err(DocumentError::AlreadyExists(uri.clone())),
+                Err(error) => return Err(DocumentError::Resource(error)),
+            }
+        }
+        self.save_internal(
+            id,
+            Some(uri),
+            collision == SaveAsCollision::Overwrite,
+            collision == SaveAsCollision::Refuse,
+            tasks,
+            events,
+        )
     }
 
     fn save_internal(
@@ -909,6 +1054,7 @@ impl DocumentManager {
         id: &DocumentId,
         new_uri: Option<&DocumentUri>,
         overwrite: bool,
+        create_only: bool,
         tasks: &TaskRuntime,
         events: &EventHub,
     ) -> Result<(), DocumentError> {
@@ -972,7 +1118,12 @@ impl DocumentManager {
         tasks.spawn_async(
             TaskSpec::new(format!("Save {}", uri.as_str())).scope(TaskScope::Document(id.clone())),
             move |_| async move {
-                match provider.write(uri.clone(), bytes, expected).await {
+                let write_result = if create_only {
+                    provider.create(uri.clone(), bytes).await
+                } else {
+                    provider.write(uri.clone(), bytes, expected).await
+                };
+                match write_result {
                     Ok(resource_revision) => {
                         let should_close = if let Some(entry) =
                             manager.inner.documents.write().get_mut(&task_id)
@@ -1039,9 +1190,17 @@ impl DocumentManager {
         events: &EventHub,
     ) -> Result<(), DocumentError> {
         match resolution {
-            ConflictResolution::Overwrite => self.save_internal(id, None, true, tasks, events),
-            ConflictResolution::SaveAs(uri) => self.save_as(id, &uri, tasks, events),
-            ConflictResolution::Reload => self.reload(id, tasks, events),
+            ConflictResolution::Overwrite => {
+                self.save_internal(id, None, true, false, tasks, events)
+            }
+            // The user explicitly picked this URI to resolve a conflict; overwrite applies.
+            ConflictResolution::SaveAs(uri) => {
+                self.save_as(id, &uri, SaveAsCollision::Overwrite, tasks, events)
+            }
+            // Choosing Reload during conflict resolution explicitly discards local edits.
+            ConflictResolution::Reload => {
+                self.reload(id, ReloadDirtyPolicy::Discard, tasks, events)
+            }
         }
     }
 
@@ -1053,6 +1212,7 @@ impl DocumentManager {
     pub fn reload(
         &self,
         id: &DocumentId,
+        policy: ReloadDirtyPolicy,
         tasks: &TaskRuntime,
         events: &EventHub,
     ) -> Result<(), DocumentError> {
@@ -1061,6 +1221,9 @@ impl DocumentManager {
             let entry = documents
                 .get(id)
                 .ok_or_else(|| DocumentError::NotFound(id.clone()))?;
+            if policy == ReloadDirtyPolicy::Refuse && entry.record.dirty() {
+                return Err(DocumentError::Dirty(id.clone()));
+            }
             (
                 entry
                     .record

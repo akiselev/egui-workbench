@@ -149,18 +149,28 @@ pub struct CommandInvocation {
 }
 
 impl CommandInvocation {
-    #[must_use]
-    pub fn new<Args: Serialize, Output>(command: Command<Args, Output>, arguments: Args) -> Self {
-        Self {
+    /// Errors when `arguments` cannot be serialized; the invocation is never dispatched
+    /// with substituted `null` arguments.
+    ///
+    /// # Errors
+    /// Returns `serde_json::Error` when `args` cannot be serialized to JSON.
+    pub fn new<Args: Serialize, Output>(
+        command: Command<Args, Output>,
+        arguments: Args,
+    ) -> serde_json::Result<Self> {
+        Ok(Self {
             execution_id: new_execution_id(),
             id: ActionId::from(command.id()),
-            arguments: serde_json::to_value(arguments).unwrap_or(Value::Null),
+            arguments: serde_json::to_value(arguments)?,
             source: CommandSource::Programmatic,
-        }
+        })
     }
 
-    #[must_use]
-    pub fn unit<Output>(command: Command<(), Output>) -> Self {
+    /// Creates a unit-argument invocation.
+    ///
+    /// # Errors
+    /// Returns `serde_json::Error` if serializing `()` fails (cannot happen in practice).
+    pub fn unit<Output>(command: Command<(), Output>) -> serde_json::Result<Self> {
         Self::new(command, ())
     }
 

@@ -72,20 +72,24 @@ impl Notification {
     }
 
     /// Attach a typed semantic action to this notification.
-    #[must_use]
+    ///
+    /// Errors when `args` cannot be serialized; the action is not attached in that case.
+    ///
+    /// # Errors
+    /// Returns `serde_json::Error` when `args` cannot be serialized to JSON.
     pub fn typed_action<T: Serialize>(
         mut self,
         title: impl Into<String>,
         action: Action<T>,
         args: T,
-    ) -> Self {
-        let invocation = ActionInvocation::new(action, args).from_source(ActionSource::Button);
+    ) -> serde_json::Result<Self> {
+        let invocation = ActionInvocation::new(action, args)?.from_source(ActionSource::Button);
         self.actions.push(NotificationAction {
             title: title.into(),
             action_id: invocation.id,
             arguments: invocation.arguments,
         });
-        self
+        Ok(self)
     }
 }
 

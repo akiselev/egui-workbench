@@ -337,10 +337,10 @@ impl Pane<EmpireApp> for EmpireOverview {
                 .button(format!("{} Refresh market", icons::ARROWS_CLOCKWISE))
                 .clicked()
             {
-                cx.invoke(REFRESH_MARKET, ());
+                let _ = cx.invoke(REFRESH_MARKET, ());
             }
             if ui.button("Start example background task").clicked() {
-                cx.invoke(RECOMPUTE_OPPORTUNITIES, ());
+                let _ = cx.invoke(RECOMPUTE_OPPORTUNITIES, ());
             }
         });
         ui.add_space(12.0);
@@ -438,7 +438,7 @@ impl Pane<EmpireApp> for OrderDetail {
             cx.select(ObjectRef::new("order", order.id.to_string()).label(&order.item));
         }
         if ui.button("Invoke typed Inspect action").clicked() {
-            cx.invoke(INSPECT_ORDER, order.id);
+            let _ = cx.invoke(INSPECT_ORDER, order.id);
         }
     }
 }
