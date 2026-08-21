@@ -96,6 +96,12 @@ impl EventHub {
         sequence
     }
 
+    /// Subscribe to typed publications of `E`.
+    ///
+    /// # Panics
+    ///
+    /// Panics only if the internally created topic cannot be retrieved.
+    #[must_use]
     pub fn subscribe<E>(&self) -> broadcast::Receiver<E>
     where
         E: Clone + Send + Sync + 'static,

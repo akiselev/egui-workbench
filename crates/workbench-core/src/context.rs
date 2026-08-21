@@ -52,8 +52,9 @@ impl<T: Serialize> ContextKey<T> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum ContextExpr {
+    #[default]
     Always,
     Never,
     Exists(String),
@@ -61,12 +62,6 @@ pub enum ContextExpr {
     Not(Box<ContextExpr>),
     And(Vec<ContextExpr>),
     Or(Vec<ContextExpr>),
-}
-
-impl Default for ContextExpr {
-    fn default() -> Self {
-        Self::Always
-    }
 }
 
 impl ContextExpr {
@@ -158,6 +153,7 @@ impl ContextStore {
         self.values.contains_key(key.name())
     }
 
+    #[must_use]
     pub fn get<T: DeserializeOwned>(&self, key: ContextKey<T>) -> Option<T> {
         self.values
             .get(key.name())

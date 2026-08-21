@@ -3,14 +3,26 @@ use std::{collections::HashMap, fmt};
 
 pub trait UndoCommand<A>: Send {
     fn title(&self) -> &str;
+    /// Revert this command.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the application state cannot be reverted.
     fn undo(&mut self, app: &mut A) -> Result<(), String>;
+    /// Reapply this command.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the application state cannot be updated.
     fn redo(&mut self, app: &mut A) -> Result<(), String>;
 }
 
+type UndoFn<A> = Box<dyn FnMut(&mut A) -> Result<(), String> + Send>;
+
 pub struct FnUndoCommand<A> {
     title: String,
-    undo: Box<dyn FnMut(&mut A) -> Result<(), String> + Send>,
-    redo: Box<dyn FnMut(&mut A) -> Result<(), String> + Send>,
+    undo: UndoFn<A>,
+    redo: UndoFn<A>,
 }
 
 impl<A> FnUndoCommand<A> {
@@ -80,6 +92,11 @@ impl<A> UndoStack<A> {
         self.redo.clear();
     }
 
+    /// Undo the most recent command, if any.
+    ///
+    /// # Errors
+    ///
+    /// Returns the command's error if it cannot be undone.
     pub fn undo(&mut self, app: &mut A) -> Result<Option<String>, String> {
         let Some(mut command) = self.undo.pop() else {
             return Ok(None);
@@ -93,6 +110,11 @@ impl<A> UndoStack<A> {
         Ok(Some(title))
     }
 
+    /// Redo the most recently undone command, if any.
+    ///
+    /// # Errors
+    ///
+    /// Returns the command's error if it cannot be redone.
     pub fn redo(&mut self, app: &mut A) -> Result<Option<String>, String> {
         let Some(mut command) = self.redo.pop() else {
             return Ok(None);
@@ -173,18 +195,38 @@ impl<A> UndoManager<A> {
         self.stacks.entry(scope).or_default().push(command);
     }
 
+    /// Undo the most recent command in the active scope.
+    ///
+    /// # Errors
+    ///
+    /// Returns the command's error if it cannot be undone.
     pub fn undo(&mut self, app: &mut A) -> Result<Option<String>, String> {
         self.undo_in(&self.active.clone(), app)
     }
 
+    /// Redo the most recently undone command in the active scope.
+    ///
+    /// # Errors
+    ///
+    /// Returns the command's error if it cannot be redone.
     pub fn redo(&mut self, app: &mut A) -> Result<Option<String>, String> {
         self.redo_in(&self.active.clone(), app)
     }
 
+    /// Undo the most recent command in `scope`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the command's error if it cannot be undone.
     pub fn undo_in(&mut self, scope: &UndoScope, app: &mut A) -> Result<Option<String>, String> {
         self.stacks.entry(scope.clone()).or_default().undo(app)
     }
 
+    /// Redo the most recently undone command in `scope`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the command's error if it cannot be redone.
     pub fn redo_in(&mut self, scope: &UndoScope, app: &mut A) -> Result<Option<String>, String> {
         self.stacks.entry(scope.clone()).or_default().redo(app)
     }

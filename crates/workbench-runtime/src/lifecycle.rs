@@ -116,6 +116,7 @@ pub struct ManagedServiceRegistration<'a, T> {
 }
 
 impl<T: Send + Sync + 'static> ManagedServiceRegistration<'_, T> {
+    #[must_use]
     pub fn depends_on<U: Send + Sync + 'static>(self) -> Self {
         let dep = (TypeId::of::<U>(), type_name::<U>());
         if !self.catalog.entries[self.index]
@@ -128,11 +129,13 @@ impl<T: Send + Sync + 'static> ManagedServiceRegistration<'_, T> {
         self
     }
 
+    #[must_use]
     pub fn eager(self) -> Self {
         self.catalog.entries[self.index].eager = true;
         self
     }
 
+    #[must_use]
     pub fn start<F, Fut>(self, hook: F) -> Self
     where
         F: Fn(Arc<T>, LifecycleContext) -> Fut + Send + Sync + 'static,
@@ -144,6 +147,7 @@ impl<T: Send + Sync + 'static> ManagedServiceRegistration<'_, T> {
         self
     }
 
+    #[must_use]
     pub fn stop<F, Fut>(self, hook: F) -> Self
     where
         F: Fn(Arc<T>, LifecycleContext) -> Fut + Send + Sync + 'static,
@@ -155,6 +159,7 @@ impl<T: Send + Sync + 'static> ManagedServiceRegistration<'_, T> {
         self
     }
 
+    #[must_use]
     pub fn health<F>(self, hook: F) -> Self
     where
         F: Fn(Arc<T>) -> Result<(), String> + Send + Sync + 'static,
@@ -205,6 +210,11 @@ impl ManagedServiceHost {
         values
     }
 
+    /// Start all managed services in dependency order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid dependency graphs, missing dependencies, or failed hooks.
     pub fn start_all(&mut self, cx: LifecycleContext) -> Result<(), LifecycleError> {
         let order = topo_order(&self.catalog.entries)?;
         for index in order {
@@ -233,35 +243,35 @@ impl ManagedServiceHost {
                 }
             }
             self.set_state(type_id, ServiceLifecycleState::Starting, None);
-            if let Some(start) = start {
-                if let Err(message) = cx.tasks.block_on(start(cx.clone())) {
-                    self.set_state(
-                        type_id,
-                        ServiceLifecycleState::Failed,
-                        Some(message.clone()),
-                    );
-                    self.rollback(&cx);
-                    return Err(LifecycleError::Hook {
-                        service: service_name,
-                        phase: "start",
-                        message,
-                    });
-                }
+            if let Some(start) = start
+                && let Err(message) = cx.tasks.block_on(start(cx.clone()))
+            {
+                self.set_state(
+                    type_id,
+                    ServiceLifecycleState::Failed,
+                    Some(message.clone()),
+                );
+                self.rollback(&cx);
+                return Err(LifecycleError::Hook {
+                    service: service_name,
+                    phase: "start",
+                    message,
+                });
             }
-            if let Some(health) = health {
-                if let Err(message) = health() {
-                    self.set_state(
-                        type_id,
-                        ServiceLifecycleState::Failed,
-                        Some(message.clone()),
-                    );
-                    self.rollback(&cx);
-                    return Err(LifecycleError::Hook {
-                        service: service_name,
-                        phase: "health",
-                        message,
-                    });
-                }
+            if let Some(health) = health
+                && let Err(message) = health()
+            {
+                self.set_state(
+                    type_id,
+                    ServiceLifecycleState::Failed,
+                    Some(message.clone()),
+                );
+                self.rollback(&cx);
+                return Err(LifecycleError::Hook {
+                    service: service_name,
+                    phase: "health",
+                    message,
+                });
             }
             self.set_state(type_id, ServiceLifecycleState::Ready, None);
             self.started_order.push(index);
@@ -274,37 +284,38 @@ impl ManagedServiceHost {
         while let Some(index) = self.started_order.pop() {
             let entry = &self.catalog.entries[index];
             self.set_state(entry.type_id, ServiceLifecycleState::Stopping, None);
-            if let Some(stop) = &entry.stop {
-                if let Err(message) = cx.tasks.block_on(stop(cx.clone())) {
-                    self.set_state(
-                        entry.type_id,
-                        ServiceLifecycleState::Failed,
-                        Some(message.clone()),
-                    );
-                    errors.push(LifecycleError::Hook {
-                        service: entry.type_name,
-                        phase: "stop",
-                        message,
-                    });
-                    continue;
-                }
+            if let Some(stop) = &entry.stop
+                && let Err(message) = cx.tasks.block_on(stop(cx.clone()))
+            {
+                self.set_state(
+                    entry.type_id,
+                    ServiceLifecycleState::Failed,
+                    Some(message.clone()),
+                );
+                errors.push(LifecycleError::Hook {
+                    service: entry.type_name,
+                    phase: "stop",
+                    message,
+                });
+                continue;
             }
             self.set_state(entry.type_id, ServiceLifecycleState::Stopped, None);
         }
         errors
     }
 
+    #[must_use]
     pub fn health_check(&self) -> Vec<LifecycleError> {
         let mut errors = Vec::new();
         for entry in &self.catalog.entries {
-            if let Some(health) = &entry.health {
-                if let Err(message) = health() {
-                    errors.push(LifecycleError::Hook {
-                        service: entry.type_name,
-                        phase: "health",
-                        message,
-                    });
-                }
+            if let Some(health) = &entry.health
+                && let Err(message) = health()
+            {
+                errors.push(LifecycleError::Hook {
+                    service: entry.type_name,
+                    phase: "health",
+                    message,
+                });
             }
         }
         errors
@@ -323,15 +334,6 @@ impl ManagedServiceHost {
 }
 
 fn topo_order(entries: &[ManagedServiceEntry]) -> Result<Vec<usize>, LifecycleError> {
-    let managed: HashMap<_, _> = entries
-        .iter()
-        .enumerate()
-        .map(|(index, entry)| (entry.type_id, index))
-        .collect();
-    let mut permanent = HashSet::new();
-    let mut temporary = HashSet::new();
-    let mut output = Vec::new();
-
     fn visit(
         index: usize,
         entries: &[ManagedServiceEntry],
@@ -361,6 +363,15 @@ fn topo_order(entries: &[ManagedServiceEntry]) -> Result<Vec<usize>, LifecycleEr
         output.push(index);
         Ok(())
     }
+
+    let managed: HashMap<_, _> = entries
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| (entry.type_id, index))
+        .collect();
+    let mut permanent = HashSet::new();
+    let mut temporary = HashSet::new();
+    let mut output = Vec::new();
 
     for index in 0..entries.len() {
         visit(
@@ -410,7 +421,7 @@ mod tests {
         let order = Arc::new(Mutex::new(Vec::<&'static str>::new()));
         let mut catalog = ManagedServiceCatalog::default();
         let started = Arc::clone(&order);
-        catalog
+        let _registration = catalog
             .register(database)
             .start(move |_, _| {
                 let started = Arc::clone(&started);
@@ -430,7 +441,7 @@ mod tests {
                 }
             });
         let started = Arc::clone(&order);
-        catalog
+        let _registration = catalog
             .register(index)
             .depends_on::<Database>()
             .start(move |_, _| {
@@ -468,7 +479,7 @@ mod tests {
         let called = Arc::new(AtomicBool::new(false));
         let marker = Arc::clone(&called);
         let mut catalog = ManagedServiceCatalog::default();
-        catalog
+        let _registration = catalog
             .register(service)
             .depends_on::<Missing>()
             .start(move |_, _| {

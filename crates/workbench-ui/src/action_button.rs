@@ -36,12 +36,12 @@ impl<'a> ActionButton<'a> {
 
     pub fn show(self, ui: &mut Ui) -> Response {
         let mut label = String::new();
-        if self.show_icon {
-            if let Some(icon) = &self.action.metadata.icon {
-                label.push_str(icon);
-                if self.show_title {
-                    label.push(' ');
-                }
+        if self.show_icon
+            && let Some(icon) = &self.action.metadata.icon
+        {
+            label.push_str(icon);
+            if self.show_title {
+                label.push(' ');
             }
         }
         if self.show_title {

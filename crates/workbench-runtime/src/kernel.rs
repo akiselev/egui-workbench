@@ -168,6 +168,10 @@ pub struct RuntimeKernel<A> {
 
 impl<A: 'static> RuntimeKernel<A> {
     /// Construct and fully start a runtime kernel. Headless hosts normally use this.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when managed services cannot be started.
     pub fn new(config: RuntimeKernelConfig<A>) -> Result<Self, KernelError> {
         let mut kernel = Self::bootstrap(config);
         kernel.start()?;
@@ -178,6 +182,11 @@ impl<A: 'static> RuntimeKernel<A> {
     /// sealing the application scope. GUI hosts use this short bootstrap window
     /// to run `Application::initialize_runtime` and register resources created
     /// from the native creation context.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a pre-registered built-in service has an unexpected concrete type.
+    #[must_use]
     pub fn bootstrap(config: RuntimeKernelConfig<A>) -> Self {
         let events = if config.services.contains::<EventHub>() {
             config
@@ -247,6 +256,10 @@ impl<A: 'static> RuntimeKernel<A> {
 
     /// Start managed services in dependency order, then freeze the application
     /// service scope. This is idempotent once the runtime is running.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when called in an invalid phase or a managed service fails.
     pub fn start(&mut self) -> Result<(), KernelError> {
         if self.shutdown.phase == RuntimePhase::Running {
             return Ok(());
@@ -356,7 +369,7 @@ impl<A: 'static> RuntimeKernel<A> {
                     .documents
                     .records()
                     .into_iter()
-                    .filter(|r| r.dirty())
+                    .filter(super::document::DocumentRecord::dirty)
                     .map(|r| r.id)
                     .collect();
                 for id in ids {
@@ -375,7 +388,7 @@ impl<A: 'static> RuntimeKernel<A> {
                     .documents
                     .records()
                     .into_iter()
-                    .filter(|r| r.dirty())
+                    .filter(super::document::DocumentRecord::dirty)
                     .map(|r| r.id)
                     .collect();
                 let mut failed = Vec::new();
@@ -553,7 +566,7 @@ impl<A: 'static> RuntimeKernel<A> {
                     .documents
                     .records()
                     .into_iter()
-                    .filter(|record| record.dirty())
+                    .filter(super::document::DocumentRecord::dirty)
                     .map(|record| record.id)
                     .collect();
                 if dirty.is_empty() {
@@ -571,7 +584,7 @@ impl<A: 'static> RuntimeKernel<A> {
                     .documents
                     .records()
                     .into_iter()
-                    .filter(|record| record.dirty())
+                    .filter(super::document::DocumentRecord::dirty)
                     .collect();
                 if dirty.is_empty() {
                     self.shutdown.blocker = None;
@@ -637,8 +650,23 @@ impl<A: 'static> RuntimeKernel<A> {
 }
 
 pub trait RuntimeCommandContextExt {
+    /// Resolve the runtime event hub.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the service cannot be resolved.
     fn events(&self) -> Result<Arc<EventHub>, egui_workbench_core::ServiceError>;
+    /// Resolve the task runtime.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the service cannot be resolved.
     fn tasks(&self) -> Result<Arc<TaskRuntime>, egui_workbench_core::ServiceError>;
+    /// Resolve the document manager.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the service cannot be resolved.
     fn documents(&self) -> Result<Arc<DocumentManager>, egui_workbench_core::ServiceError>;
 }
 

@@ -21,6 +21,16 @@ thread_local! {
     static RESOLUTION_STACK: RefCell<Vec<(usize, TypeId, &'static str)>> = const { RefCell::new(Vec::new()) };
 }
 
+struct PopResolution;
+
+impl Drop for PopResolution {
+    fn drop(&mut self) {
+        RESOLUTION_STACK.with(|stack| {
+            stack.borrow_mut().pop();
+        });
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ServiceScope {
     #[default]
@@ -161,6 +171,11 @@ impl ServiceRegistry {
         }
     }
 
+    /// Register a concrete service.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ServiceError::Sealed`] if this registry is sealed.
     pub fn try_insert<T: Any + Send + Sync>(&self, service: T) -> Result<Arc<T>, ServiceError> {
         let service = Arc::new(service);
         self.try_insert_arc(Arc::clone(&service))?;
@@ -169,11 +184,20 @@ impl ServiceRegistry {
 
     /// Register a concrete service. Panics if this scope was sealed; callers that
     /// mutate scopes dynamically should use [`Self::try_insert`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if this registry is sealed.
     pub fn insert<T: Any + Send + Sync>(&self, service: T) -> Arc<T> {
         self.try_insert(service)
             .unwrap_or_else(|error| panic!("{error}"))
     }
 
+    /// Register a shared concrete service.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ServiceError::Sealed`] if this registry is sealed.
     pub fn try_insert_arc<T: Any + Send + Sync>(
         &self,
         service: Arc<T>,
@@ -191,11 +215,21 @@ impl ServiceRegistry {
         Ok(())
     }
 
+    /// Register a shared concrete service.
+    ///
+    /// # Panics
+    ///
+    /// Panics if this registry is sealed.
     pub fn insert_arc<T: Any + Send + Sync>(&self, service: Arc<T>) {
         self.try_insert_arc(service)
             .unwrap_or_else(|error| panic!("{error}"));
     }
 
+    /// Register a lazily initialized service factory.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ServiceError::Sealed`] if this registry is sealed.
     pub fn try_insert_factory<T, F>(&self, factory: F) -> Result<(), ServiceError>
     where
         T: Any + Send + Sync,
@@ -209,6 +243,11 @@ impl ServiceRegistry {
         self.try_insert_erased_factory::<T>(Arc::new(erased))
     }
 
+    /// Register a lazily initialized service factory.
+    ///
+    /// # Panics
+    ///
+    /// Panics if this registry is sealed.
     pub fn insert_factory<T, F>(&self, factory: F)
     where
         T: Any + Send + Sync,
@@ -245,6 +284,12 @@ impl ServiceRegistry {
         Ok(())
     }
 
+    /// Resolve a service from this registry or one of its parents.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the service is not registered, a dependency cycle
+    /// is detected, its factory fails, or its concrete type is unexpected.
     pub fn resolve<T: Any + Send + Sync>(&self) -> Result<Arc<T>, ServiceError> {
         let id = TypeId::of::<T>();
         let requested_name = type_name::<T>();
@@ -291,16 +336,8 @@ impl ServiceRegistry {
                         }
 
                         RESOLUTION_STACK.with(|stack| {
-                            stack.borrow_mut().push((registry_id, id, slot.type_name))
+                            stack.borrow_mut().push((registry_id, id, slot.type_name));
                         });
-                        struct PopResolution;
-                        impl Drop for PopResolution {
-                            fn drop(&mut self) {
-                                RESOLUTION_STACK.with(|stack| {
-                                    stack.borrow_mut().pop();
-                                });
-                            }
-                        }
                         let _pop = PopResolution;
                         value.get_or_init(|| factory(self)).clone()?
                     }
@@ -343,6 +380,11 @@ impl ServiceRegistry {
             .is_some_and(|p| p.is_initialized::<T>())
     }
 
+    /// Remove a locally registered service.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ServiceError::Sealed`] if this registry is sealed.
     pub fn try_remove<T: Any + Send + Sync>(&self) -> Result<bool, ServiceError> {
         self.ensure_mutable()?;
         let _factory_guard = self.inner.factory_lock.lock();
@@ -354,6 +396,12 @@ impl ServiceRegistry {
             .is_some())
     }
 
+    /// Remove a locally registered service, returning whether it was present.
+    ///
+    /// # Panics
+    ///
+    /// Panics if this registry is sealed.
+    #[must_use]
     pub fn remove<T: Any + Send + Sync>(&self) -> bool {
         self.try_remove::<T>()
             .unwrap_or_else(|error| panic!("{error}"))

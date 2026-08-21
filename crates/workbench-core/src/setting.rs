@@ -85,6 +85,7 @@ impl SettingStore {
         }
     }
 
+    #[must_use]
     pub fn get<T: DeserializeOwned>(&self, setting: Setting<T>) -> Option<T> {
         self.values
             .get(&SettingId::from(setting.key()))

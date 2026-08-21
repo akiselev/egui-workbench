@@ -133,24 +133,20 @@ impl<T> TaskHandle<T> {
     pub fn is_finished(&self) -> bool {
         self.finished.load(Ordering::Acquire)
     }
+    #[must_use]
     pub fn take_result(&self) -> Option<Result<T, String>> {
         self.result.lock().take()
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub enum RestartPolicy {
+    #[default]
     Never,
     OnFailure {
         max_retries: usize,
         backoff: Duration,
     },
-}
-
-impl Default for RestartPolicy {
-    fn default() -> Self {
-        Self::Never
-    }
 }
 
 #[derive(Clone)]
@@ -205,6 +201,11 @@ impl Default for TaskRuntime {
 }
 
 impl TaskRuntime {
+    /// Create a task runtime with the requested CPU concurrency limit.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the Tokio runtime cannot be created.
     pub fn new(
         repaint: Arc<dyn RepaintSignal>,
         cpu_limit: usize,
@@ -254,6 +255,7 @@ impl TaskRuntime {
             .clone()
     }
 
+    #[must_use]
     pub fn cancel(&self, id: &TaskId) -> bool {
         let marked = self.inner.manager.cancel(id);
         if let Some(token) = self.inner.task_tokens.read().get(id) {
@@ -306,9 +308,9 @@ impl TaskRuntime {
             async move {
                 reporter.start();
                 let output = tokio::select! {
-                    _ = task_cancel.cancelled() => Err("cancelled".to_owned()),
+                    () = task_cancel.cancelled() => Err("cancelled".to_owned()),
                     value = AssertUnwindSafe(job(context)).catch_unwind() => {
-                        value.map_err(panic_message).and_then(|value| value)
+                        value.map_err(|payload| panic_message(&*payload)).and_then(|value| value)
                     },
                 };
                 if task_cancel.is_cancelled() || reporter.is_cancelled() {
@@ -368,7 +370,7 @@ impl TaskRuntime {
             move || {
                 reporter.start();
                 let output = catch_unwind(AssertUnwindSafe(|| job(context)))
-                    .map_err(panic_message)
+                    .map_err(|payload| panic_message(&*payload))
                     .and_then(|value| value);
                 if task_cancel.is_cancelled() || reporter.is_cancelled() {
                     reporter.cancel();
@@ -428,13 +430,13 @@ impl TaskRuntime {
             async move {
                 reporter.start();
                 let permit = tokio::select! {
-                    _ = task_cancel.cancelled() => None,
+                    () = task_cancel.cancelled() => None,
                     permit = semaphore.acquire_owned() => permit.ok(),
                 };
                 let output = if let Some(_permit) = permit {
                     let join = tokio::task::spawn_blocking(move || {
                         catch_unwind(AssertUnwindSafe(|| job(context)))
-                            .map_err(panic_message)
+                            .map_err(|payload| panic_message(&*payload))
                             .and_then(|value| value)
                     });
                     match join.await {
@@ -515,8 +517,8 @@ impl TaskRuntime {
                             retries += 1;
                             task.detail(format!("restart {retries}/{max_retries}: {error}"));
                             tokio::select! {
-                                _ = task.cancelled() => return Ok(()),
-                                _ = tokio::time::sleep(*backoff) => {}
+                                () = task.cancelled() => return Ok(()),
+                                () = tokio::time::sleep(*backoff) => {}
                             }
                         }
                     }
@@ -529,6 +531,7 @@ impl TaskRuntime {
         self.inner.runtime.block_on(future)
     }
 
+    #[must_use]
     pub fn shutdown(&self, timeout: Duration) -> bool {
         self.inner.root.cancel();
         self.inner.tracker.close();
@@ -544,7 +547,7 @@ fn default_cpu_limit() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1).max(1))
 }
 
-fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     if let Some(message) = payload.downcast_ref::<&str>() {
         format!("background task panicked: {message}")
     } else if let Some(message) = payload.downcast_ref::<String>() {

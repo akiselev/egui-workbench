@@ -6,7 +6,7 @@ use uuid::Uuid;
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,6 +108,7 @@ impl NotificationCenter {
     pub fn clear_dismissed(&mut self) {
         self.notifications.retain(|n| !n.dismissed);
     }
+    #[must_use]
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Notification> {
         self.notifications.iter()
     }

@@ -88,6 +88,7 @@ impl<T> Computed<T> {
             compute: Arc::new(f),
         }
     }
+    #[must_use]
     pub fn get(&self) -> T {
         (self.compute)()
     }

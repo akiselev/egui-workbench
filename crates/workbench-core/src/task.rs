@@ -14,7 +14,7 @@ use uuid::Uuid;
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -198,6 +198,7 @@ impl TaskManager {
             .count()
     }
 
+    #[must_use]
     pub fn cancel(&self, id: &TaskId) -> bool {
         let task = self.tasks.read().get(id).cloned();
         if let Some(task) = task {

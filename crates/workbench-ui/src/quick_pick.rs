@@ -147,10 +147,10 @@ impl<T: Clone> QuickPick<T> {
         let labels: Vec<&str> = self.items.iter().map(|item| item.label.as_str()).collect();
         let mut matcher = Matcher::new(Config::DEFAULT);
         let pattern = Pattern::parse(query, CaseMatching::Ignore, Normalization::Smart);
-        let matches = pattern.match_list(labels.iter().copied(), &mut matcher);
+        let matched_labels = pattern.match_list(labels.iter().copied(), &mut matcher);
         let mut used = vec![false; self.items.len()];
-        let mut out = Vec::with_capacity(matches.len());
-        for (label, _) in matches {
+        let mut out = Vec::with_capacity(matched_labels.len());
+        for (label, _) in matched_labels {
             if let Some((index, _)) = self
                 .items
                 .iter()

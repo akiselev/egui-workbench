@@ -1,6 +1,7 @@
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
+use std::fmt::Write as _;
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
@@ -37,8 +38,23 @@ pub enum PersistenceError {
 ///
 /// Backends deal only in bytes. Schema/version policy lives in [`VersionedStore`].
 pub trait PersistenceBackend: Send + Sync + 'static {
+    /// Load bytes stored under `key`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the backend cannot read the value.
     fn load(&self, key: &str) -> Result<Option<Vec<u8>>, PersistenceError>;
+    /// Atomically store bytes under `key`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the backend cannot persist the value.
     fn store_atomic(&self, key: &str, bytes: &[u8]) -> Result<(), PersistenceError>;
+    /// Remove the value stored under `key`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the backend cannot remove the value.
     fn remove(&self, key: &str) -> Result<(), PersistenceError>;
 }
 
@@ -96,7 +112,7 @@ fn encode_component(component: &str) -> String {
         if safe {
             encoded.push(char::from(*byte));
         } else {
-            encoded.push_str(&format!("%{:02X}", *byte));
+            write!(&mut encoded, "%{byte:02X}").expect("writing to a String cannot fail");
         }
     }
     encoded
@@ -229,6 +245,11 @@ impl VersionedStore {
         Self { backend }
     }
 
+    /// Load and migrate a versioned value.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when loading, decoding, migration, or deserialization fails.
     pub fn load<T: DeserializeOwned>(
         &self,
         key: &str,
@@ -247,6 +268,11 @@ impl VersionedStore {
             .map_err(|error| PersistenceError::Serialization(error.to_string()))
     }
 
+    /// Serialize and atomically save a versioned value.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when serialization or persistence fails.
     pub fn save<T: Serialize>(
         &self,
         key: &str,
@@ -263,6 +289,11 @@ impl VersionedStore {
         self.backend.store_atomic(key, &bytes)
     }
 
+    /// Remove a persisted value.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the backend cannot remove the value.
     pub fn remove(&self, key: &str) -> Result<(), PersistenceError> {
         self.backend.remove(key)
     }

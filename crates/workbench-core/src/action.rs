@@ -220,6 +220,12 @@ impl CommandContext {
         }
     }
 
+    /// Resolve a service from this command's service registry.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the service is not registered, cannot be
+    /// initialized, or has an unexpected concrete type.
     pub fn service<T: std::any::Any + Send + Sync>(&self) -> Result<Arc<T>, crate::ServiceError> {
         self.services.resolve::<T>()
     }
@@ -366,6 +372,12 @@ impl<A> CommandRegistry<A> {
             .is_some_and(|d| contexts.evaluate(&d.metadata.visible_when))
     }
 
+    /// Invoke a registered command in the supplied context.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the command is unknown or disabled, its arguments
+    /// are invalid, its handler fails, or its output cannot be serialized.
     pub fn invoke(
         &self,
         app: &mut A,

@@ -21,11 +21,12 @@ use uuid::Uuid;
 pub type ResourceFuture<T> =
     Pin<Box<dyn Future<Output = Result<T, ResourceError>> + Send + 'static>>;
 pub type ErasedDocument = Arc<dyn Any + Send + Sync>;
+type MemoryResources = HashMap<DocumentUri, (Vec<u8>, u64)>;
 
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -124,7 +125,7 @@ pub trait ResourceProvider: Send + Sync + 'static {
 
 #[derive(Clone, Default)]
 pub struct MemoryResourceProvider {
-    inner: Arc<RwLock<HashMap<DocumentUri, (Vec<u8>, u64)>>>,
+    inner: Arc<RwLock<MemoryResources>>,
     revision: Arc<AtomicU64>,
 }
 
@@ -300,7 +301,17 @@ pub enum DocumentError {
 
 pub trait DocumentCodec: Send + Sync + 'static {
     fn kind(&self) -> DocumentKind;
+    /// Decode persisted bytes into a type-erased document.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the bytes are invalid for this codec.
     fn decode(&self, bytes: &[u8]) -> Result<ErasedDocument, DocumentError>;
+    /// Encode a type-erased document for persistence.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the document has the wrong type or serialization fails.
     fn encode(&self, document: &ErasedDocument) -> Result<Vec<u8>, DocumentError>;
     fn rust_type_name(&self) -> &'static str;
 }
@@ -353,18 +364,17 @@ pub enum DocumentState {
     Closed,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub enum AutosavePolicy {
+    #[default]
     Disabled,
-    AfterIdle { millis: u64 },
-    Interval { millis: u64 },
+    AfterIdle {
+        millis: u64,
+    },
+    Interval {
+        millis: u64,
+    },
 }
-impl Default for AutosavePolicy {
-    fn default() -> Self {
-        Self::Disabled
-    }
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DocumentRecord {
     pub id: DocumentId,
@@ -571,6 +581,11 @@ impl DocumentManager {
         id
     }
 
+    /// Begin opening a document through its registered provider and codec.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the document kind or resource scheme is not registered.
     pub fn open(
         &self,
         uri: DocumentUri,
@@ -661,6 +676,11 @@ impl DocumentManager {
         Ok(id)
     }
 
+    /// Read a typed document value.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the document is not ready or has a different type.
     pub fn read<T: Send + Sync + 'static, R>(
         &self,
         id: &DocumentId,
@@ -670,6 +690,12 @@ impl DocumentManager {
         Ok(read(&*value.read()))
     }
 
+    /// Edit a typed document value and record the change in its history.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the document is unavailable, has a different type,
+    /// or its current state cannot be encoded for undo.
     pub fn edit<T: Send + Sync + 'static, R>(
         &self,
         id: &DocumentId,
@@ -737,6 +763,10 @@ impl DocumentManager {
 
     /// Undo the most recent model edit for one document. Document histories are
     /// isolated from application/workspace histories in `UndoManager`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the document or codec is unavailable or restoration fails.
     pub fn undo_document(
         &self,
         id: &DocumentId,
@@ -745,6 +775,11 @@ impl DocumentManager {
         self.restore_history(id, true, events)
     }
 
+    /// Redo the most recently undone edit for one document.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the document or codec is unavailable or restoration fails.
     pub fn redo_document(
         &self,
         id: &DocumentId,
@@ -822,6 +857,11 @@ impl DocumentManager {
             .map_err(|_| DocumentError::TypeMismatch(std::any::type_name::<T>()))
     }
 
+    /// Set the autosave policy for a document.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the document is not registered.
     pub fn set_autosave(
         &self,
         id: &DocumentId,
@@ -835,6 +875,11 @@ impl DocumentManager {
         Ok(())
     }
 
+    /// Begin saving a document to its current URI.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the document cannot be prepared for saving.
     pub fn save(
         &self,
         id: &DocumentId,
@@ -844,6 +889,11 @@ impl DocumentManager {
         self.save_internal(id, None, false, tasks, events)
     }
 
+    /// Begin saving a document to a new URI.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the document cannot be prepared for saving.
     pub fn save_as(
         &self,
         id: &DocumentId,
@@ -851,13 +901,13 @@ impl DocumentManager {
         tasks: &TaskRuntime,
         events: &EventHub,
     ) -> Result<(), DocumentError> {
-        self.save_internal(id, Some(uri), true, tasks, events)
+        self.save_internal(id, Some(&uri), true, tasks, events)
     }
 
     fn save_internal(
         &self,
         id: &DocumentId,
-        new_uri: Option<DocumentUri>,
+        new_uri: Option<&DocumentUri>,
         overwrite: bool,
         tasks: &TaskRuntime,
         events: &EventHub,
@@ -874,7 +924,7 @@ impl DocumentManager {
                 return Err(DocumentError::NotReady(id.clone()));
             }
             let uri = new_uri
-                .clone()
+                .cloned()
                 .or_else(|| entry.record.uri.clone())
                 .ok_or_else(|| {
                     DocumentError::Resource(ResourceError::Unsupported(DocumentUri::new(
@@ -976,6 +1026,11 @@ impl DocumentManager {
         Ok(())
     }
 
+    /// Apply a resolution to a document conflict.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the selected save or reload operation cannot start.
     pub fn resolve_conflict(
         &self,
         id: &DocumentId,
@@ -990,6 +1045,11 @@ impl DocumentManager {
         }
     }
 
+    /// Begin reloading a document from its current URI.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the document, provider, or codec is unavailable.
     pub fn reload(
         &self,
         id: &DocumentId,
@@ -1076,6 +1136,11 @@ impl DocumentManager {
         Ok(())
     }
 
+    /// Request that a document be closed, optionally resolving unsaved changes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the document is unknown or a requested save cannot start.
     pub fn request_close(
         &self,
         id: &DocumentId,
@@ -1149,6 +1214,11 @@ impl DocumentManager {
         }
     }
 
+    /// Capture a serialized recovery snapshot for a document.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the document or codec is unavailable or encoding fails.
     pub fn recovery_snapshot(&self, id: &DocumentId) -> Result<RecoverySnapshot, DocumentError> {
         let documents = self.inner.documents.read();
         let entry = documents
@@ -1175,14 +1245,20 @@ impl DocumentManager {
         })
     }
 
+    #[must_use]
     pub fn recovery_snapshots(&self) -> Vec<RecoverySnapshot> {
         self.records()
             .into_iter()
-            .filter(|record| record.dirty())
+            .filter(DocumentRecord::dirty)
             .filter_map(|record| self.recovery_snapshot(&record.id).ok())
             .collect()
     }
 
+    /// Restore a document from a recovery snapshot.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when its codec is unavailable or decoding fails.
     pub fn restore_recovery(
         &self,
         snapshot: RecoverySnapshot,
