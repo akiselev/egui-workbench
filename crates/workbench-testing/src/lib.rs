@@ -9,10 +9,12 @@ use egui_workbench_core::{
     CommandRegistry, ServiceRegistry, SettingStore,
 };
 use egui_workbench_runtime::{
-    CommandExecutionSnapshot, CommandExecutionState, DocumentCodec, DocumentManager, EventHub, EventRegistry,
+    CommandExecutionSnapshot, CommandExecutionState, DocumentCodec, DocumentManager, EventRegistry,
     ManagedServiceCatalog, ManagedServiceRegistration, NoopRepaintSignal, ResourceProvider,
     RuntimeKernel, RuntimeKernelConfig, ShutdownDocumentDecision, TaskRuntime,
 };
+#[cfg(test)]
+use egui_workbench_runtime::EventHub;
 use serde::{Serialize, de::DeserializeOwned};
 use std::{sync::Arc, time::Duration};
 

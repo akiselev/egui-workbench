@@ -1,4 +1,4 @@
-use crate::WorkbenchBuilder;
+use crate::{WorkbenchBuilder, icons};
 use egui_workbench_core::{Action, KeySequence, KeyStroke, PaneRef, Setting, SettingDescriptor, SettingScope, WorkbenchEffect, keys};
 
 pub const COMMAND_PALETTE: Action<()> = Action::new("workbench.commandPalette");
@@ -24,12 +24,12 @@ pub(crate) fn register<A: 'static>(wb: &mut WorkbenchBuilder<A>) {
             .category("Workbench").scope(SettingScope::User),
     );
 
-    wb.action(COMMAND_PALETTE).title("Show Command Palette").category("Workbench").icon("⌘")
+    wb.action(COMMAND_PALETTE).title("Show Command Palette").category("Workbench").icon(icons::COMMAND)
         .shortcut(KeySequence::single(KeyStroke::new("P").primary().shift()))
         .handler(|_, (), cx| { cx.effect(WorkbenchEffect::ToggleCommandPalette); Ok(()) });
-    wb.action(QUICK_OPEN).title("Quick Open").category("Workbench").icon("⌕").shortcut(keys::primary("P"))
+    wb.action(QUICK_OPEN).title("Quick Open").category("Workbench").icon(icons::MAGNIFYING_GLASS).shortcut(keys::primary("P"))
         .handler(|_, (), cx| { cx.effect(WorkbenchEffect::ToggleQuickOpen); Ok(()) });
-    wb.action(THEME_PICKER).title("Preferences: Color Theme").category("Preferences").icon("◐")
+    wb.action(THEME_PICKER).title("Preferences: Color Theme").category("Preferences").icon(icons::CIRCLE_HALF)
         .handler(|_, (), cx| { cx.effect(WorkbenchEffect::ToggleThemePicker); Ok(()) });
     wb.action(TOGGLE_PANEL).title("View: Toggle Panel").category("View").shortcut(keys::primary("J"))
         .handler(|_, (), cx| { cx.effect(WorkbenchEffect::ToggleBottomPanel); Ok(()) });

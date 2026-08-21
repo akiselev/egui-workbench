@@ -210,10 +210,15 @@ enum HandlerError {
 
 type Handler<A> = Arc<dyn Fn(&mut A, Value, &mut CommandContext) -> Result<Value, HandlerError> + Send + Sync>;
 
-#[derive(Clone)]
 struct CommandEntry<A> {
     descriptor: CommandDescriptor,
     handler: Handler<A>,
+}
+
+impl<A> Clone for CommandEntry<A> {
+    fn clone(&self) -> Self {
+        Self { descriptor: self.descriptor.clone(), handler: Arc::clone(&self.handler) }
+    }
 }
 
 pub struct CommandRegistry<A> {

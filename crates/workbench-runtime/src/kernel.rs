@@ -155,7 +155,7 @@ impl<A: 'static> RuntimeKernel<A> {
     /// sealing the application scope. GUI hosts use this short bootstrap window
     /// to run `Application::initialize_runtime` and register resources created
     /// from the native creation context.
-    pub fn bootstrap(mut config: RuntimeKernelConfig<A>) -> Self {
+    pub fn bootstrap(config: RuntimeKernelConfig<A>) -> Self {
         let events = if config.services.contains::<EventHub>() {
             config.services.resolve::<EventHub>().expect("registered EventHub type mismatch").as_ref().clone()
         } else {

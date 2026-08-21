@@ -20,7 +20,7 @@ impl PaneRef {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NavigationRequest {
     Open(PaneRef),
     Focus(PaneRef),

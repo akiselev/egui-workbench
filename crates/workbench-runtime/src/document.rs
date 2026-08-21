@@ -32,6 +32,12 @@ impl DocumentUri {
     #[must_use] pub fn file_path(&self) -> Option<PathBuf> { self.0.strip_prefix("file://").map(PathBuf::from) }
 }
 
+impl std::fmt::Display for DocumentUri {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct DocumentKind(pub String);

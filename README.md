@@ -8,7 +8,10 @@ A batteries-included desktop application framework for Rust + egui/eframe.
 
 0.3 is a runtime architecture release. The eframe shell is now an adapter over a UI-agnostic `RuntimeKernel<A>` instead of the owner of an ever-growing mutable runtime struct.
 
-The packaged source has been statically audited and structurally validated. The packaging environment does not contain a Rust toolchain, so `cargo check`, tests, Clippy, and rustfmt still need to be run on a Rust-capable machine; see `VALIDATION.md`.
+The workspace has now been compiled and tested on its pinned Rust 1.95 toolchain
+and on stable Rust. The native demo has also been exercised through egui's MCP
+inspection protocol. See `VALIDATION.md` for the exact results and remaining
+lint/formatting work.
 
 ## Design rules
 
@@ -235,6 +238,11 @@ See `docs/TESTING.md`.
 ## Agent semantics
 
 `AgentInspector` exposes a refreshed semantic snapshot including pane instances, commands and output types, shortcuts, services and managed-service state, tasks, documents, event types, command executions, selection/context state, and runtime phase. External authenticated transports remain application responsibilities; the framework snapshot is the preferred semantic boundary.
+
+For rendered UI inspection, the default `agent-inspection` feature also enables
+egui's inspection protocol. An MCP-capable agent can query the accessibility
+tree, drive widgets, resize the viewport, and capture screenshots of a running
+workbench. See [`docs/VISUAL_DEBUGGING.md`](docs/VISUAL_DEBUGGING.md).
 
 ## Compatibility and migration
 

@@ -16,6 +16,7 @@ plots = ["dep:egui_plot"]
 eframe.workspace = true
 egui.workspace = true
 egui_dock.workspace = true
+egui-phosphor.workspace = true
 egui-workbench-core = { path = "../workbench-core" }
 egui-workbench-runtime = { path = "../workbench-runtime" }
 egui-workbench-ui = { path = "../workbench-ui" }

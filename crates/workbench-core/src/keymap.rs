@@ -252,11 +252,14 @@ impl Keymap {
         self.bindings.retain(|binding| &binding.action != action);
     }
 
-    pub fn matching<'a>(
+    pub fn matching<'a, 'query>(
         &'a self,
-        sequence: &'a KeySequence,
-        contexts: &'a ContextStore,
-    ) -> impl Iterator<Item = &'a KeyBinding> + 'a {
+        sequence: &'query KeySequence,
+        contexts: &'query ContextStore,
+    ) -> impl Iterator<Item = &'a KeyBinding> + 'query
+    where
+        'a: 'query,
+    {
         self.bindings.iter().filter(move |binding| {
             binding.sequence.matches_input(sequence) && contexts.evaluate(&binding.when)
         })

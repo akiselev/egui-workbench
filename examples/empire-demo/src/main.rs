@@ -92,17 +92,17 @@ impl Application for EmpireApp {
                 .scope(SettingScope::Workspace),
         );
 
-        wb.activity::<EmpireSidebar>("empire", "Empire").icon("◆").default();
-        wb.activity::<OrdersSidebar>("orders", "Orders").icon("≡");
-        wb.activity::<AgentsSidebar>("agents", "Agents").icon("◎");
+        wb.activity::<EmpireSidebar>("empire", "Empire").icon(icons::DIAMOND).default();
+        wb.activity::<OrdersSidebar>("orders", "Orders").icon(icons::LIST_BULLETS);
+        wb.activity::<AgentsSidebar>("agents", "Agents").icon(icons::ROBOT);
 
         wb.pane::<EmpireOverview>("empire.overview", "Empire Overview")
-            .icon("◆").singleton().default_open();
+            .icon(icons::DIAMOND).singleton().default_open();
         wb.pane::<OpportunityBoard>("orders.opportunities", "Opportunity Board")
-            .icon("↗").singleton().default_open();
+            .icon(icons::TREND_UP).singleton().default_open();
         wb.pane_factory("order.detail", "Order", |reference| {
             OrderDetail { id: reference.instance.as_str().parse().unwrap_or_default() }
-        }).icon("≡");
+        }).icon(icons::CHART_LINE_UP);
 
         wb.panel("agents", "Agents", AgentPanel::default());
         wb.inspector(SelectionInspector);
@@ -111,7 +111,7 @@ impl Application for EmpireApp {
             .title("Market: Refresh")
             .description("Refresh local market data")
             .category("Market")
-            .icon("↻")
+            .icon(icons::ARROWS_CLOCKWISE)
             .shortcut(keys::primary("R"))
             .handler(|app, (), cx| {
                 let service = cx.service::<MarketRefreshService>().map_err(|error| error.to_string())?;
@@ -184,10 +184,10 @@ struct EmpireSidebar;
 impl Sidebar<EmpireApp> for EmpireSidebar {
     fn ui(&mut self, _app: &EmpireApp, ui: &mut egui::Ui, cx: &mut UiContext<'_, EmpireApp>) {
         section(ui, "OVERVIEW");
-        if ui.selectable_label(false, "◆ Empire overview").clicked() {
+        if ui.selectable_label(false, format!("{} Empire overview", icons::DIAMOND)).clicked() {
             cx.open(PaneRef::singleton("empire.overview"));
         }
-        if ui.selectable_label(false, "↗ Opportunities").clicked() {
+        if ui.selectable_label(false, format!("{} Opportunities", icons::TREND_UP)).clicked() {
             cx.open(PaneRef::singleton("orders.opportunities"));
         }
         ui.add_space(10.0);
@@ -248,7 +248,7 @@ impl Pane<EmpireApp> for EmpireOverview {
         });
         ui.add_space(12.0);
         ui.horizontal(|ui| {
-            if ui.button("↻ Refresh market").clicked() { cx.invoke(REFRESH_MARKET, ()); }
+            if ui.button(format!("{} Refresh market", icons::ARROWS_CLOCKWISE)).clicked() { cx.invoke(REFRESH_MARKET, ()); }
             if ui.button("Start example background task").clicked() { cx.invoke(RECOMPUTE_OPPORTUNITIES, ()); }
         });
         ui.add_space(12.0);
@@ -330,7 +330,7 @@ struct SelectionInspector;
 impl Inspector<EmpireApp> for SelectionInspector {
     fn ui(&mut self, app: &EmpireApp, ui: &mut egui::Ui, cx: &mut UiContext<'_, EmpireApp>) {
         let Some(selection) = cx.selection.primary() else {
-            EmptyState::new("Nothing selected", "Select an order to inspect it.").icon("◇").show(ui);
+            EmptyState::new("Nothing selected", "Select an order to inspect it.").icon(icons::DIAMOND).show(ui);
             return;
         };
         PropertyGrid::new("selection.inspector").show(ui, |grid| {

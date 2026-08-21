@@ -11,5 +11,4 @@ pub use egui_workbench_runtime::{DocumentManager, EventHub, RuntimeKernel, TaskR
 
 pub mod prelude {
     pub use egui_workbench_eframe::prelude::*;
-    pub use egui_workbench_runtime::prelude::*;
 }

@@ -1,9 +1,10 @@
 use crate::{
-    Application, Feature, StatusSide, UiContext, WorkbenchHost, builtins,
+    Application, Feature, StatusSide, UiContext, builtins, icons,
     builder::{CommandContribution, PaneDefinition},
+    host_runtime::WorkbenchHost,
 };
 use eframe::egui::{self, Align, Align2, Color32, Id, Layout, RichText, ScrollArea, Stroke, Ui, Vec2, WidgetText};
-use egui_dock::{DockArea, OnCloseResponse, Style, TabViewer};
+use egui_dock::{DockArea, Style, TabViewer, tab_viewer::OnCloseResponse};
 use egui_workbench_core::{
     ActionInvocation, ActionSource, DiagnosticSeverity, DocumentId, NavigationRequest, NotificationKind,
     PaneRef, TaskState,
@@ -54,9 +55,9 @@ impl<A: Application> WorkbenchHost<A> {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     if self.blueprint.features.contains(&Feature::Navigation) {
-                        let back = ui.add_enabled(self.runtime.navigation_history.can_back(), egui::Button::new("←").frame(false));
+                        let back = ui.add_enabled(self.runtime.navigation_history.can_back(), egui::Button::new(icons::ARROW_LEFT).frame(false));
                         if back.clicked() { self.queue_unit(builtins::NAV_BACK, ActionSource::Button); }
-                        let forward = ui.add_enabled(self.runtime.navigation_history.can_forward(), egui::Button::new("→").frame(false));
+                        let forward = ui.add_enabled(self.runtime.navigation_history.can_forward(), egui::Button::new(icons::ARROW_RIGHT).frame(false));
                         if forward.clicked() { self.queue_unit(builtins::NAV_FORWARD, ActionSource::Button); }
                     }
 
@@ -66,7 +67,7 @@ impl<A: Application> WorkbenchHost<A> {
                     let width = (ui.available_width() * 0.48).clamp(220.0, 560.0);
                     let command = ui.add_sized(
                         [width, theme.metrics.row_height],
-                        egui::Button::new(RichText::new("⌕  Search or run a command…").color(theme.tokens.text_muted)),
+                        egui::Button::new(RichText::new(format!("{}  Search or run a command…", icons::MAGNIFYING_GLASS)).color(theme.tokens.text_muted)),
                     );
                     if command.clicked() && self.blueprint.features.contains(&Feature::CommandPalette) {
                         self.queue_unit(builtins::COMMAND_PALETTE, ActionSource::Button);
@@ -74,24 +75,24 @@ impl<A: Application> WorkbenchHost<A> {
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if self.blueprint.features.contains(&Feature::Settings) {
-                            if ui.button("⚙").on_hover_text("Settings").clicked() {
+                            if ui.button(icons::GEAR).on_hover_text("Settings").clicked() {
                                 self.queue_unit(builtins::SETTINGS, ActionSource::Button);
                             }
                         }
                         if self.blueprint.features.contains(&Feature::Layouts) {
-                            if ui.button("▦").on_hover_text("Manage layouts").clicked() {
+                            if ui.button(icons::LAYOUT).on_hover_text("Manage layouts").clicked() {
                                 self.queue_unit(builtins::LAYOUTS, ActionSource::Button);
                             }
                         }
                         if self.blueprint.features.contains(&Feature::ThemePicker) {
-                            if ui.button("◐").on_hover_text("Select theme").clicked() {
+                            if ui.button(icons::CIRCLE_HALF).on_hover_text("Select theme").clicked() {
                                 self.queue_unit(builtins::THEME_PICKER, ActionSource::Button);
                             }
                         }
                         if self.blueprint.features.contains(&Feature::Tasks) {
                             let running = self.runtime.tasks.running_count();
                             if running > 0 {
-                                ui.label(RichText::new(format!("◌ {running}")).color(theme.tokens.info));
+                                ui.label(RichText::new(format!("{} {running}", icons::SPINNER_GAP)).color(theme.tokens.info));
                             }
                         }
                         let notifications = self.runtime.notifications.unread_count();
@@ -101,7 +102,7 @@ impl<A: Application> WorkbenchHost<A> {
                             } else {
                                 theme.tokens.warning
                             };
-                            ui.label(RichText::new(format!("● {notifications}")).color(color));
+                            ui.label(RichText::new(format!("{} {notifications}", icons::BELL)).color(color));
                         }
                     });
                 });
@@ -216,7 +217,7 @@ impl<A: Application> WorkbenchHost<A> {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(title).strong());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.small_button("×").on_hover_text("Hide primary sidebar").clicked() {
+                        if ui.small_button(icons::X).on_hover_text("Hide primary sidebar").clicked() {
                             self.queue_unit(builtins::TOGGLE_PRIMARY_SIDEBAR, ActionSource::Button);
                         }
                     });
@@ -259,7 +260,7 @@ impl<A: Application> WorkbenchHost<A> {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("INSPECTOR").small().strong());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.small_button("×").on_hover_text("Hide inspector").clicked() {
+                        if ui.small_button(icons::X).on_hover_text("Hide inspector").clicked() {
                             self.queue_unit(builtins::TOGGLE_SECONDARY_SIDEBAR, ActionSource::Button);
                         }
                     });
@@ -295,7 +296,7 @@ impl<A: Application> WorkbenchHost<A> {
                         grid.row("Label", selection.label.as_deref().unwrap_or("—"));
                     });
                 } else {
-                    EmptyState::new("Nothing selected", "Select an object to inspect its properties.").icon("◇").show(ui);
+                    EmptyState::new("Nothing selected", "Select an object to inspect its properties.").icon(icons::DIAMOND).show(ui);
                 }
             });
     }
@@ -322,7 +323,7 @@ impl<A: Application> WorkbenchHost<A> {
                         }
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.small_button("×").on_hover_text("Hide panel").clicked() {
+                        if ui.small_button(icons::X).on_hover_text("Hide panel").clicked() {
                             self.queue_unit(builtins::TOGGLE_PANEL, ActionSource::Button);
                         }
                     });
@@ -367,18 +368,18 @@ impl<A: Application> WorkbenchHost<A> {
     fn render_tasks(&mut self, ui: &mut Ui, theme: &Theme) {
         let snapshots = self.runtime.tasks.snapshots();
         if snapshots.is_empty() {
-            EmptyState::new("No background tasks", "Long-running work appears here automatically.").icon("◌").show(ui);
+            EmptyState::new("No background tasks", "Long-running work appears here automatically.").icon(icons::SPINNER_GAP).show(ui);
             return;
         }
         ScrollArea::vertical().show(ui, |ui| {
             for task in snapshots {
                 ui.horizontal(|ui| {
                     let symbol = match task.state {
-                        TaskState::Pending => "○",
-                        TaskState::Running => "◌",
-                        TaskState::Succeeded => "✓",
+                        TaskState::Pending => icons::CIRCLE,
+                        TaskState::Running => icons::SPINNER_GAP,
+                        TaskState::Succeeded => icons::CHECK,
                         TaskState::Failed => "!",
-                        TaskState::Cancelled => "×",
+                        TaskState::Cancelled => icons::X,
                     };
                     let color = match task.state {
                         TaskState::Failed => theme.tokens.danger,
@@ -412,7 +413,7 @@ impl<A: Application> WorkbenchHost<A> {
             for item in items {
                 ui.horizontal(|ui| {
                     let color = notification_color(item.kind, theme);
-                    ui.label(RichText::new("●").color(color));
+                    ui.label(RichText::new(icons::CIRCLE).color(color));
                     ui.vertical(|ui| {
                         ui.label(RichText::new(&item.title).strong());
                         if !item.message.is_empty() { ui.label(&item.message); }
@@ -441,7 +442,7 @@ impl<A: Application> WorkbenchHost<A> {
     fn render_diagnostics(&mut self, ui: &mut Ui, theme: &Theme) {
         let items: Vec<_> = self.runtime.diagnostics.iter().cloned().collect();
         if items.is_empty() {
-            EmptyState::new("No problems", "Diagnostics from the framework and application appear here.").icon("✓").show(ui);
+            EmptyState::new("No problems", "Diagnostics from the framework and application appear here.").icon(icons::CHECK_CIRCLE).show(ui);
             return;
         }
         ScrollArea::vertical().show(ui, |ui| {
@@ -450,7 +451,7 @@ impl<A: Application> WorkbenchHost<A> {
                     DiagnosticSeverity::Hint => ("·", theme.tokens.text_muted),
                     DiagnosticSeverity::Info => ("i", theme.tokens.info),
                     DiagnosticSeverity::Warning => ("!", theme.tokens.warning),
-                    DiagnosticSeverity::Error => ("×", theme.tokens.danger),
+                    DiagnosticSeverity::Error => (icons::X, theme.tokens.danger),
                 };
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(symbol).color(color).strong());
@@ -484,11 +485,11 @@ impl<A: Application> WorkbenchHost<A> {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(self.blueprint.themes.active().name.clone()).small().color(theme.tokens.text_muted));
                     if self.runtime.tasks.running_count() > 0 {
-                        ui.label(RichText::new(format!("◌ {} running", self.runtime.tasks.running_count())).small());
+                        ui.label(RichText::new(format!("{} {} running", icons::SPINNER_GAP, self.runtime.tasks.running_count())).small());
                     }
                     let errors = self.runtime.diagnostics.count(DiagnosticSeverity::Error);
                     let warnings = self.runtime.diagnostics.count(DiagnosticSeverity::Warning);
-                    if errors > 0 { ui.label(RichText::new(format!("× {errors}")).small().color(theme.tokens.danger)); }
+                    if errors > 0 { ui.label(RichText::new(format!("{} {errors}", icons::X)).small().color(theme.tokens.danger)); }
                     if warnings > 0 { ui.label(RichText::new(format!("! {warnings}")).small().color(theme.tokens.warning)); }
 
                     self.render_status_contributions(ui, theme, StatusSide::Left);
@@ -540,7 +541,7 @@ impl<A: Application> WorkbenchHost<A> {
 
         if self.runtime.dock_state.iter_all_tabs().next().is_none() {
             ui.centered_and_justified(|ui| {
-                EmptyState::new("No open panes", "Use Quick Open or an activity sidebar to open a pane.").icon("▣").show(ui);
+                EmptyState::new("No open panes", "Use Quick Open or an activity sidebar to open a pane.").icon(icons::APP_WINDOW).show(ui);
             });
             return;
         }
@@ -629,7 +630,7 @@ impl<A: Application> WorkbenchHost<A> {
             .id(Id::new("workbench.command_palette.window"))
             .open(&mut open)
             .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 64.0))
-            .default_size(640.0)
+            .default_size(Vec2::new(640.0, 420.0))
             .collapsible(false)
             .resizable(false)
             .title_bar(false)
@@ -668,7 +669,7 @@ impl<A: Application> WorkbenchHost<A> {
             .id(Id::new("workbench.quick_open.window"))
             .open(&mut open)
             .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 64.0))
-            .default_size(640.0)
+            .default_size(Vec2::new(640.0, 420.0))
             .collapsible(false)
             .resizable(false)
             .title_bar(false)
@@ -686,14 +687,14 @@ impl<A: Application> WorkbenchHost<A> {
     fn render_theme_picker(&mut self, ctx: &egui::Context, _theme: &Theme) {
         let mut open = self.runtime.theme_picker_open;
         let items: Vec<_> = self.blueprint.themes.iter().map(|theme| {
-            QuickPickItem::new(theme.id.clone(), theme.name.clone()).detail(format!("{:?}", theme.kind)).icon("◐")
+            QuickPickItem::new(theme.id.clone(), theme.name.clone()).detail(format!("{:?}", theme.kind)).icon(icons::CIRCLE_HALF)
         }).collect();
         let picker = QuickPick::new(items).placeholder("Select a color theme…");
         egui::Window::new("Theme Picker")
             .id(Id::new("workbench.theme_picker.window"))
             .open(&mut open)
             .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 64.0))
-            .default_size(520.0)
+            .default_size(Vec2::new(520.0, 420.0))
             .collapsible(false)
             .resizable(false)
             .title_bar(false)
@@ -734,28 +735,34 @@ impl<A: Application> WorkbenchHost<A> {
                             ui.label(RichText::new(&descriptor.title).strong());
                             if !descriptor.description.is_empty() { ui.label(RichText::new(&descriptor.description).weak()); }
                             let current = self.runtime.settings.value(&descriptor.id).cloned().unwrap_or(descriptor.default.clone());
-                            let mut next = current.clone();
-                            match &mut next {
-                                serde_json::Value::Bool(value) => { ui.checkbox(value, "Enabled"); }
-                                serde_json::Value::Number(number) => {
+                            let next = match current.clone() {
+                                serde_json::Value::Bool(mut value) => {
+                                    ui.checkbox(&mut value, "Enabled");
+                                    serde_json::Value::Bool(value)
+                                }
+                                serde_json::Value::Number(mut number) => {
                                     if let Some(value) = number.as_i64() {
                                         let mut edited = value;
-                                        if ui.add(egui::DragValue::new(&mut edited)).changed() { *number = edited.into(); }
+                                        if ui.add(egui::DragValue::new(&mut edited)).changed() { number = edited.into(); }
                                     } else if let Some(value) = number.as_u64() {
                                         let mut edited = value;
-                                        if ui.add(egui::DragValue::new(&mut edited)).changed() { *number = edited.into(); }
+                                        if ui.add(egui::DragValue::new(&mut edited)).changed() { number = edited.into(); }
                                     } else if let Some(value) = number.as_f64() {
                                         let mut edited = value;
                                         if ui.add(egui::DragValue::new(&mut edited)).changed() {
-                                            if let Some(new_number) = serde_json::Number::from_f64(edited) { *number = new_number; }
+                                            if let Some(new_number) = serde_json::Number::from_f64(edited) { number = new_number; }
                                         }
                                     } else {
                                         ui.monospace(number.to_string());
                                     }
+                                    serde_json::Value::Number(number)
                                 }
-                                serde_json::Value::String(value) => { ui.text_edit_singleline(value); }
-                                _ => { ui.monospace(next.to_string()); }
-                            }
+                                serde_json::Value::String(mut value) => {
+                                    ui.text_edit_singleline(&mut value);
+                                    serde_json::Value::String(value)
+                                }
+                                value => { ui.monospace(value.to_string()); value }
+                            };
                             if next != current { self.runtime.settings.set_value(descriptor.id, next); }
                         });
                     }
@@ -836,10 +843,11 @@ impl<A: Application> WorkbenchHost<A> {
         if !self.blueprint.features.contains(&Feature::Notifications) { return; }
         const TOAST_TTL_MS: u64 = 5_000;
         let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |duration| duration.as_millis() as u64);
-        let items: Vec<_> = self.runtime.notifications.active().rev()
+        let mut active: Vec<_> = self.runtime.notifications.active().cloned().collect();
+        active.reverse();
+        let items: Vec<_> = active.into_iter()
             .filter(|item| item.persistent || now_ms.saturating_sub(item.created_at_ms) <= TOAST_TTL_MS)
             .take(3)
-            .cloned()
             .collect();
         if items.is_empty() { return; }
         let ctx = ui.ctx().clone();
@@ -854,7 +862,7 @@ impl<A: Application> WorkbenchHost<A> {
                 for item in items {
                     egui::Frame::popup(ui.style()).show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("●").color(notification_color(item.kind, theme)));
+                            ui.label(RichText::new(icons::CIRCLE).color(notification_color(item.kind, theme)));
                             ui.vertical(|ui| {
                                 ui.label(RichText::new(&item.title).strong());
                                 if !item.message.is_empty() { ui.label(&item.message); }
@@ -871,7 +879,7 @@ impl<A: Application> WorkbenchHost<A> {
                                     });
                                 }
                             });
-                            if ui.small_button("×").clicked() { self.runtime.notifications.dismiss(&item.id); }
+                            if ui.small_button(icons::X).clicked() { self.runtime.notifications.dismiss(&item.id); }
                         });
                     });
                     ui.add_space(6.0);
@@ -988,7 +996,7 @@ impl<A: 'static> TabViewer for WorkbenchTabViewer<'_, A> {
             .and_then(|pane| pane.document())
             .and_then(|document| self.documents.record(&document))
             .is_some_and(|record| record.dirty());
-        if dirty { format!("● {title}").into() } else { title.into() }
+        if dirty { format!("{} {title}", icons::CIRCLE).into() } else { title.into() }
     }
 
     fn ui(&mut self, ui: &mut Ui, tab: &mut Self::Tab) {

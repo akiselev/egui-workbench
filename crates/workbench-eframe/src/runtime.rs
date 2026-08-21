@@ -150,7 +150,13 @@ impl<A: Application> Workbench<A> {
         Self {
             config: WorkbenchConfig {
                 title: app_id.clone(), app_id, preset: Preset::VsCode,
-                native_options: eframe::NativeOptions::default(), workspace_id: None,
+                native_options: eframe::NativeOptions {
+                    viewport: egui::ViewportBuilder::default()
+                        .with_inner_size([1_280.0, 800.0])
+                        .with_min_inner_size([800.0, 600.0]),
+                    ..eframe::NativeOptions::default()
+                },
+                workspace_id: None,
                 disabled: HashSet::new(), enabled: HashSet::new(),
             },
             marker: PhantomData,
@@ -193,6 +199,10 @@ impl<A: Application> WorkbenchHost<A> {
         title: String,
         mut blueprint: Blueprint<A>,
     ) -> Self {
+        let mut fonts = egui::FontDefinitions::default();
+        egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+        cc.egui_ctx.set_fonts(fonts);
+
         let storage_key = workspace_id.as_ref().map_or_else(
             || format!("egui-workbench::{app_id}"),
             |workspace| format!("egui-workbench::{app_id}::workspace::{workspace}"),
@@ -291,7 +301,7 @@ impl<A: Application> WorkbenchHost<A> {
             layout.active_bottom_tab = initial_bottom_tab(&blueprint, Some(layout.active_bottom_tab.as_str()));
         }
 
-        let mut host = Self { title, app, blueprint, runtime, storage_key, user_settings_key };
+        let host = Self { title, app, blueprint, runtime, storage_key, user_settings_key };
         host.refresh_agent_snapshot();
         host
     }
@@ -356,7 +366,7 @@ impl<A: Application> WorkbenchHost<A> {
         }
     }
 
-    fn save_layout(&mut self, id: LayoutId) {
+    pub(crate) fn save_layout(&mut self, id: LayoutId) {
         self.runtime.saved_layouts.insert(id, SavedLayout {
             dock_state: self.runtime.dock_state.clone(), primary_sidebar_visible: self.runtime.primary_sidebar_visible,
             secondary_sidebar_visible: self.runtime.secondary_sidebar_visible, bottom_panel_visible: self.runtime.bottom_panel_visible,
@@ -364,7 +374,7 @@ impl<A: Application> WorkbenchHost<A> {
         });
     }
 
-    fn load_layout(&mut self, id: &LayoutId) {
+    pub(crate) fn load_layout(&mut self, id: &LayoutId) {
         if let Some(layout) = self.runtime.saved_layouts.get(id).cloned() {
             let mut dock_state = layout.dock_state;
             sanitize_dock_state(&self.blueprint.panes, &mut dock_state);
@@ -432,15 +442,22 @@ impl<A: Application> WorkbenchHost<A> {
 
     fn update_context_keys(&mut self, ctx: &egui::Context) {
         use egui_workbench_core::builtin;
-        self.runtime.contexts.set(builtin::HAS_SELECTION, !self.runtime.selection.is_empty());
-        if let Some(primary) = self.runtime.selection.primary() { self.runtime.contexts.set(builtin::SELECTION_KIND, primary.kind.clone()); }
+        let has_selection = !self.runtime.selection.is_empty();
+        let selection_kind = self.runtime.selection.primary().map(|primary| primary.kind.clone());
+        let background_tasks = self.runtime.tasks.running_count() as u64;
+        let safe_mode = self.runtime.settings.get(builtins::SAFE_MODE_SETTING).unwrap_or(false);
+        let command_palette_open = self.runtime.command_palette_open;
+        let dirty_documents = self.runtime.documents.records().iter().filter(|record| record.dirty()).count() as u64;
+        let active_activity = self.runtime.active_activity.as_ref().map(ToString::to_string);
+        self.runtime.contexts.set(builtin::HAS_SELECTION, has_selection);
+        if let Some(kind) = selection_kind { self.runtime.contexts.set(builtin::SELECTION_KIND, kind); }
         else { self.runtime.contexts.remove(builtin::SELECTION_KIND); }
-        self.runtime.contexts.set(builtin::BACKGROUND_TASKS, self.runtime.tasks.running_count() as u64);
-        self.runtime.contexts.set(builtin::SAFE_MODE, self.runtime.settings.get(builtins::SAFE_MODE_SETTING).unwrap_or(false));
-        self.runtime.contexts.set(builtin::COMMAND_PALETTE_OPEN, self.runtime.command_palette_open);
+        self.runtime.contexts.set(builtin::BACKGROUND_TASKS, background_tasks);
+        self.runtime.contexts.set(builtin::SAFE_MODE, safe_mode);
+        self.runtime.contexts.set(builtin::COMMAND_PALETTE_OPEN, command_palette_open);
         self.runtime.contexts.set(builtin::TEXT_INPUT_FOCUSED, ctx.egui_wants_keyboard_input());
-        self.runtime.contexts.set(builtin::DIRTY_DOCUMENTS, self.runtime.documents.records().iter().filter(|record| record.dirty()).count() as u64);
-        if let Some(activity) = &self.runtime.active_activity { self.runtime.contexts.set(builtin::ACTIVE_ACTIVITY, activity.to_string()); }
+        self.runtime.contexts.set(builtin::DIRTY_DOCUMENTS, dirty_documents);
+        if let Some(activity) = active_activity { self.runtime.contexts.set(builtin::ACTIVE_ACTIVITY, activity); }
         else { self.runtime.contexts.remove(builtin::ACTIVE_ACTIVITY); }
         let active_pane = self.runtime.dock_state.find_active_focused().map(|(_, pane)| format!("{}/{}", pane.kind, pane.instance));
         if let Some(active_pane) = active_pane { self.runtime.contexts.set(builtin::ACTIVE_PANE, active_pane); }
@@ -472,10 +489,10 @@ impl<A: Application> WorkbenchHost<A> {
     }
 
     fn try_sequence(&mut self, sequence: KeySequence) -> bool {
-        let Some(binding) = self.blueprint.keymap.matching(&sequence, &self.runtime.contexts).next() else { return false; };
+        let Some(action) = self.blueprint.keymap.matching(&sequence, &self.runtime.contexts).next().map(|binding| binding.action.clone()) else { return false; };
         self.runtime.dispatch(ActionInvocation {
             execution_id: egui_workbench_core::CommandExecutionId::new(uuid::Uuid::new_v4().to_string()),
-            id: binding.action.clone(), arguments: serde_json::Value::Null, source: ActionSource::Shortcut,
+            id: action, arguments: serde_json::Value::Null, source: ActionSource::Shortcut,
         });
         true
     }
@@ -571,13 +588,14 @@ impl<A: Application> eframe::App for WorkbenchHost<A> {
         let events = self.runtime.events.clone();
         let documents = self.runtime.documents.clone();
         let services = self.runtime.services.clone();
+        let kernel = &mut self.runtime.kernel;
         let mut logic = LogicContext {
-            contexts: &mut self.runtime.contexts, settings: &mut self.runtime.settings,
-            selection: &mut self.runtime.selection, tasks: &tasks, task_runtime: &task_runtime,
-            task_spawner: &task_runtime, notifications: &mut self.runtime.notifications,
-            diagnostics: &mut self.runtime.diagnostics, output: &mut self.runtime.output,
-            services: &services, documents: &documents, events: &events, undo: &mut self.runtime.undo,
-            pending_commands: &mut self.runtime.pending_commands, effects: &mut self.runtime.effects,
+            contexts: &mut kernel.contexts, settings: &mut kernel.settings,
+            selection: &mut kernel.selection, tasks: &tasks, task_runtime: &task_runtime,
+            task_spawner: &task_runtime, notifications: &mut kernel.notifications,
+            diagnostics: &mut kernel.diagnostics, output: &mut kernel.output,
+            services: &services, documents: &documents, events: &events, undo: &mut kernel.undo,
+            pending_commands: &mut kernel.pending_commands, effects: &mut kernel.effects,
         };
         self.app.logic(&mut logic);
 

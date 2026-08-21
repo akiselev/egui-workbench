@@ -184,7 +184,7 @@ impl<A: 'static> WorkbenchBuilder<A> {
         let kind = PaneKind::from(kind);
         self.blueprint.panes.retain(|definition| definition.kind != kind);
         self.blueprint.panes.push(PaneDefinition {
-            kind, title: title.into(), icon: "▣".into(), singleton: false,
+            kind, title: title.into(), icon: crate::icons::APP_WINDOW.into(), singleton: false,
             default_instance: None, factory: Arc::new(move |reference| Box::new(factory(reference))),
         });
         let index = self.blueprint.panes.len() - 1;
@@ -196,7 +196,7 @@ impl<A: 'static> WorkbenchBuilder<A> {
         let id = ActivityId::from(id);
         self.blueprint.activities.retain(|definition| definition.id != id);
         self.blueprint.activities.push(ActivityDefinition {
-            id, title: title.into(), icon: "◇".into(), default: false, sidebar: Box::new(S::default()),
+            id, title: title.into(), icon: crate::icons::DIAMOND.into(), default: false, sidebar: Box::new(S::default()),
         });
         let index = self.blueprint.activities.len() - 1;
         ActivityRegistration { builder: self, index }
@@ -205,7 +205,7 @@ impl<A: 'static> WorkbenchBuilder<A> {
     pub fn panel<P>(&mut self, id: &'static str, title: impl Into<String>, panel: P) -> PanelRegistration<'_, A>
     where P: BottomPanel<A> + 'static {
         self.blueprint.custom_panels.retain(|definition| definition.id != id);
-        self.blueprint.custom_panels.push(PanelDefinition { id: id.into(), title: title.into(), icon: "▤".into(), panel: Box::new(panel) });
+        self.blueprint.custom_panels.push(PanelDefinition { id: id.into(), title: title.into(), icon: crate::icons::TERMINAL_WINDOW.into(), panel: Box::new(panel) });
         let index = self.blueprint.custom_panels.len() - 1;
         PanelRegistration { definition: &mut self.blueprint.custom_panels[index] }
     }
